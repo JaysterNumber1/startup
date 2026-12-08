@@ -17,6 +17,8 @@ const {
 const app = express();
 const apiRouter = express.Router();
 const authCookieName = 'token';
+const defaultGamePieceStyle = 'japanese-kanji';
+const gamePieceStyles = new Set(['cartoony', 'english-names', defaultGamePieceStyle]);
 
 app.use(express.json());
 app.use(cookieParser());
@@ -37,7 +39,7 @@ apiRouter.post('/auth/create', async (req, res) => {
     const user = await createUser(normalizedEmail, password);
     await addUser(user);
     await setAuthCookie(res, user);
-    return res.send({ email: user.email });
+    return res.send({ email: user.email, gamePieceStyle: user.gamePieceStyle });
 });
 
 apiRouter.post('/auth/login', async (req, res) => {
@@ -52,11 +54,16 @@ apiRouter.post('/auth/login', async (req, res) => {
     }
 
     await setAuthCookie(res, user);
-    return res.send({ email: user.email });
+    return res.send({ email: user.email, gamePieceStyle: user.gamePieceStyle });
 });
 
-apiRouter.get('/auth/me', verifyAuth, (req, res) => {
-    return res.send({ email: req.user.email });
+apiRouter.get('/auth/me', verifyAuth, async (req, res) => {
+    const gamePieceStyle = getGamePieceStyle(req.user);
+    if (req.user.gamePieceStyle !== gamePieceStyle) {
+        await updateUser({ ...req.user, gamePieceStyle });
+    }
+
+    return res.send({ email: req.user.email, gamePieceStyle });
 });
 
 apiRouter.delete('/account', verifyAuth, async (req, res) => {
@@ -77,6 +84,16 @@ apiRouter.delete('/auth/logout', async (req, res) => {
 
     res.clearCookie(authCookieName);
     return res.status(204).end();
+});
+
+apiRouter.patch('/account/preferences', verifyAuth, async (req, res) => {
+    const { gamePieceStyle } = req.body ?? {};
+    if (!gamePieceStyles.has(gamePieceStyle)) {
+        return res.status(400).send({ msg: 'A valid game piece style is required' });
+    }
+
+    await updateUser({ ...req.user, gamePieceStyle });
+    return res.send({ gamePieceStyle });
 });
 
 apiRouter.post('/games/history', verifyAuth, async (req, res) => {
@@ -161,10 +178,12 @@ async function createUser(email, password) {
         email,
         password: await bcrypt.hash(password, 10),
         token: null,
+        gamePieceStyle: defaultGamePieceStyle,
     };
 }
 
 async function setAuthCookie(res, user) {
+    user.gamePieceStyle = getGamePieceStyle(user);
     user.token = uuid.v4();
     await updateUser(user);
     res.cookie(authCookieName, user.token, {
@@ -172,6 +191,12 @@ async function setAuthCookie(res, user) {
         httpOnly: true,
         sameSite: 'strict',
     });
+}
+
+function getGamePieceStyle(user) {
+    return gamePieceStyles.has(user.gamePieceStyle)
+        ? user.gamePieceStyle
+        : defaultGamePieceStyle;
 }
 
 const port = process.argv.length > 2 ? process.argv[2] : 4000;

@@ -1,9 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { deleteAccount, getRecentGames } from '../auth';
+import { deleteAccount, getRecentGames, updateGamePieceStyle } from '../auth';
+
+const defaultGamePieceStyle = 'japanese-kanji';
 
 export function Account({ user, onUserChange, authLoading }) {
-    const [gamePieceStyle, setGamePieceStyle] = useState('cartoony');
+    const [gamePieceStyle, setGamePieceStyle] = useState(
+        user?.gamePieceStyle ?? defaultGamePieceStyle
+    );
+    const [isSavingGamePieceStyle, setIsSavingGamePieceStyle] = useState(false);
+    const [gamePieceStyleError, setGamePieceStyleError] = useState('');
     const [quote, setQuote] = useState(null);
     const [quoteError, setQuoteError] = useState('');
     const [recentGames, setRecentGames] = useState([]);
@@ -54,7 +60,11 @@ export function Account({ user, onUserChange, authLoading }) {
         return () => {
             isMounted = false;
         };
-    }, [user, authLoading]);
+    }, [user?.email, authLoading]);
+
+    useEffect(() => {
+        setGamePieceStyle(user?.gamePieceStyle ?? defaultGamePieceStyle);
+    }, [user?.gamePieceStyle]);
 
     useEffect(() => {
         const controller = new AbortController();
@@ -84,10 +94,20 @@ export function Account({ user, onUserChange, authLoading }) {
         return () => controller.abort();
     }, []);
 
-    const handleGamePieceStyleChange = (event) => {
-        setGamePieceStyle(event.target.value);
-        window.alert('Your game piece style preference has been updated!');
-    };
+    async function handleGamePieceStyleChange(event) {
+        setGamePieceStyleError('');
+        setIsSavingGamePieceStyle(true);
+
+        try {
+            const result = await updateGamePieceStyle(event.target.value);
+            setGamePieceStyle(result.gamePieceStyle);
+            onUserChange({ ...user, gamePieceStyle: result.gamePieceStyle });
+        } catch (error) {
+            setGamePieceStyleError(error.message);
+        } finally {
+            setIsSavingGamePieceStyle(false);
+        }
+    }
 
     async function handleDeleteAccount() {
         if (!window.confirm('Are you sure you want to delete your account?')) {
@@ -145,11 +165,15 @@ export function Account({ user, onUserChange, authLoading }) {
                     name="selected-game-pieces"
                     value={gamePieceStyle}
                     onChange={handleGamePieceStyleChange}
+                    disabled={authLoading || !user || isSavingGamePieceStyle}
                 >
+                    <option value="japanese-kanji">Japanese Kanji</option>
                     <option value="cartoony">Cartoony</option>
                     <option value="english-names">English Names</option>
-                    <option value="japanese-kanji">Japanese Kanji</option>
                 </select>
+                {!authLoading && !user && <p>Log in to save your preference.</p>}
+                {isSavingGamePieceStyle && <p aria-live="polite">Saving preference...</p>}
+                {gamePieceStyleError && <p role="alert">{gamePieceStyleError}</p>}
             </section>
 
 

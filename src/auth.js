@@ -60,6 +60,13 @@ export function deleteAccount() {
     return requestAuth('/api/account', { method: 'DELETE' });
 }
 
+export function updateGamePieceStyle(gamePieceStyle) {
+    return requestAuth('/api/account/preferences', {
+        method: 'PATCH',
+        body: JSON.stringify({ gamePieceStyle }),
+    });
+}
+
 export function getRecentGames() {
     return requestAuth('/api/games/history');
 }

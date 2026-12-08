@@ -76,17 +76,52 @@ const pieceNames = {
     '馬': 'Horse'
 };
 
+const englishPieceLabels = {
+    '歩': 'P',
+    '香': 'L',
+    '桂': 'N',
+    '銀': 'S',
+    '金': 'G',
+    '王': 'K',
+    '玉': 'K',
+    '飛': 'R',
+    '角': 'B',
+    'と': 'P',
+    '杏': 'L',
+    '圭': 'N',
+    '全': 'S',
+    '竜': 'R',
+    '馬': 'B'
+};
+
+const promotedPieceTypes = new Set(['と', '杏', '圭', '全', '竜', '馬']);
+
+const PieceText = ({ type, gamePieceStyle }) => {
+    if (gamePieceStyle !== 'english-names' || !englishPieceLabels[type]) {
+        return type;
+    }
+
+    return (
+        <span>
+            {englishPieceLabels[type]}
+            {promotedPieceTypes.has(type) && (
+                <sup className="piece-promotion-mark" aria-hidden="true">+</sup>
+            )}
+        </span>
+    );
+};
+
 const describeSquare = ({ row, col }) =>
     `${String.fromCharCode('a'.charCodeAt(0) + col)}${9 - row}`;
 
-const MoveNotation = ({ move }) => (
+const MoveNotation = ({ move, gamePieceStyle }) => (
     <span>
         <strong>{move.turnLabel}</strong>{' '}
         <span
             className={`move-history-piece${move.player === 'gote' ? ' opponent' : ''}`}
             aria-hidden="true"
         >
-            {move.pieceType}
+            <PieceText type={move.pieceType} gamePieceStyle={gamePieceStyle} />
         </span>{' '}
         {pieceNames[move.pieceType] ?? 'Piece'} ({move.pieceType}):{' '}
         {move.from ? describeSquare(move.from) : 'hand'} → {describeSquare(move.to)}
@@ -240,6 +275,7 @@ export function Play({ user }) {
     const [historyError, setHistoryError] = useState('');
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const gameFinishedRef = useRef(false);
+    const promotionTriggerRef = useRef(null);
     const [timerState, setTimerState] = useState({
         sente: 600,
         gote: 600,
@@ -252,6 +288,7 @@ export function Play({ user }) {
     const [boardColumnHeight, setBoardColumnHeight] = useState(null);
     const [capturedPieces, setCapturedPieces] = useState({ sente: [], gote: [] });
     const [selectedCapturedPiece, setSelectedCapturedPiece] = useState(null);
+    const [promotionPrompt, setPromotionPrompt] = useState(null);
     const nextMoveId = useRef(1);
     const selectedBoardPiece = selectedSquare
         ? board[selectedSquare.row]?.[selectedSquare.col]
@@ -320,8 +357,19 @@ export function Play({ user }) {
         return () => resizeObserver.disconnect();
     }, []);
 
+    useEffect(() => {
+        if (!promotionPrompt && promotionTriggerRef.current) {
+            promotionTriggerRef.current.focus();
+            promotionTriggerRef.current = null;
+        }
+    }, [promotionPrompt]);
+
     const handleCapturedPieceClick = (player, piece) => {
-        if (gameFinishedRef.current || player !== timerState.activePlayer) {
+        if (
+            gameFinishedRef.current ||
+            promotionPrompt ||
+            player !== timerState.activePlayer
+        ) {
             return;
         }
         setSelectedSquare(null);
@@ -330,8 +378,77 @@ export function Play({ user }) {
         );
     };
 
+    const completeBoardMove = (row, col, shouldPromote) => {
+        if (!selectedSquare) {
+            return;
+        }
+
+        const newBoard = board.map((r) => [...r]);
+        const movingPiece = newBoard[selectedSquare.row][selectedSquare.col];
+        const targetPiece = board[row][col];
+        if (!movingPiece) {
+            setSelectedSquare(null);
+            return;
+        }
+
+        const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
+
+        if (targetPiece && targetPiece.player !== movingPiece.player) {
+            const capturedPiece = new Piece(
+                targetPiece.id,
+                targetPiece.type,
+                targetPiece.player,
+                targetPiece.promoted
+            );
+            capturedPiece.capture(movingPiece.player);
+            setCapturedPieces((previous) => ({
+                ...previous,
+                [movingPiece.player]: [...previous[movingPiece.player], capturedPiece]
+            }));
+
+            if (capturedKing) {
+                gameFinishedRef.current = true;
+                const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
+                setGameResult(winner);
+                setSelectedSquare(null);
+
+                if (user?.email) {
+                    setIsSavingHistory(true);
+                    saveGameHistory({ opponent: 'Opponent', winner })
+                        .catch((error) => setHistoryError(error.message))
+                        .finally(() => setIsSavingHistory(false));
+                }
+            }
+        }
+
+        newBoard[selectedSquare.row][selectedSquare.col] = null;
+        newBoard[row][col] = movingPiece;
+
+        if (shouldPromote && !capturedKing) {
+            movingPiece.promote();
+        }
+
+        recordMove(movingPiece.player, movingPiece.type, selectedSquare, { row, col });
+        setBoard(newBoard);
+        setTimerState((previous) => ({
+            ...previous,
+            activePlayer: movingPiece.player === 'sente' ? 'gote' : 'sente'
+        }));
+        setSelectedSquare(null);
+    };
+
+    const handlePromotionChoice = (shouldPromote) => {
+        if (!promotionPrompt) {
+            return;
+        }
+
+        const { row, col } = promotionPrompt.destination;
+        setPromotionPrompt(null);
+        completeBoardMove(row, col, shouldPromote);
+    };
+
     const handleSquareClick = (row, col) => {
-        if (gameFinishedRef.current) {
+        if (gameFinishedRef.current || promotionPrompt) {
             return;
         }
 
@@ -392,8 +509,7 @@ export function Play({ user }) {
                 setSelectedSquare({ row, col });
             }
         } else {
-            const newBoard = board.map((r) => [...r]);
-            const movingPiece = newBoard[selectedSquare.row][selectedSquare.col];
+            const movingPiece = board[selectedSquare.row][selectedSquare.col];
             if (!movingPiece) {
                 setSelectedSquare(null);
                 return;
@@ -410,79 +526,34 @@ export function Play({ user }) {
                 return;
             }
 
-            const originalPieceType = movingPiece.type;
-            const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
-
-            //if capturing opponent's piece
-            if (targetPiece !== null && targetPiece.player !== movingPiece.player) {
-                const capturedPiece = new Piece(
-                    targetPiece.id,
-                    targetPiece.type,
-                    targetPiece.player,
-                    targetPiece.promoted
-                );
-                capturedPiece.capture(movingPiece.player);
-                setCapturedPieces((previous) => ({
-                    ...previous,
-                    [movingPiece.player]: [...previous[movingPiece.player], capturedPiece]
-                }));
-
-                if (capturedKing) {
-                    gameFinishedRef.current = true;
-                    const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
-                    setGameResult(winner);
-                    setSelectedSquare(null);
-
-                    if (user?.email) {
-                        setIsSavingHistory(true);
-                        saveGameHistory({ opponent: 'Opponent', winner })
-                            .catch((error) => setHistoryError(error.message))
-                            .finally(() => setIsSavingHistory(false));
-                    }
-                }
-            }
-
-            newBoard[selectedSquare.row][selectedSquare.col] = null;
-
-            newBoard[row][col] = movingPiece;
-
             const lastRow = movingPiece.player === 'sente' ? 0 : 8;
             const isInPromotionZone = (squareRow) =>
                 movingPiece.player === 'sente' ? squareRow <= 2 : squareRow >= 6;
             const canPromote = ['歩', '香', '桂', '銀', '飛', '角'].includes(movingPiece.type);
+            const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
             const mustPromote =
                 ((movingPiece.type === '歩' || movingPiece.type === '香') && row === lastRow) ||
                 (movingPiece.type === '桂' &&
                     (movingPiece.player === 'sente' ? row <= 1 : row >= 7));
+            const entersPromotionZone =
+                isInPromotionZone(selectedSquare.row) || isInPromotionZone(row);
 
             if (
                 !capturedKing &&
                 canPromote &&
-                !movingPiece.promoted
+                !movingPiece.promoted &&
+                !mustPromote &&
+                entersPromotionZone
             ) {
-                const shouldPromote =
-                    mustPromote ||
-                    ((isInPromotionZone(selectedSquare.row) || isInPromotionZone(row)) &&
-                        window.confirm(`Promote ${movingPiece.type}?`));
-                if (shouldPromote) {
-                    movingPiece.promote();
-                }
+                promotionTriggerRef.current = document.activeElement;
+                setPromotionPrompt({
+                    pieceType: movingPiece.type,
+                    destination: { row, col }
+                });
+                return;
             }
 
-            recordMove(
-                movingPiece.player,
-                originalPieceType,
-                selectedSquare,
-                { row, col }
-            );
-
-            setBoard(newBoard);
-            setTimerState((previous) => ({
-                ...previous,
-                activePlayer: movingPiece.player === 'sente' ? 'gote' : 'sente'
-            }));
-            setSelectedSquare(null);
-
+            completeBoardMove(row, col, !capturedKing && mustPromote);
         }
     };
 
@@ -522,7 +593,10 @@ export function Play({ user }) {
                             >
                                 {moveHistory.map((move) => (
                                     <li key={move.id}>
-                                        <MoveNotation move={move} />
+                                        <MoveNotation
+                                            move={move}
+                                            gamePieceStyle={user?.gamePieceStyle}
+                                        />
                                     </li>
                                 ))}
                             </ol>
@@ -543,7 +617,10 @@ export function Play({ user }) {
                                             aria-label={`Select opponent's captured ${piece.type}`}
                                             onClick={() => handleCapturedPieceClick('gote', piece)}
                                         >
-                                            {piece.type}
+                                            <PieceText
+                                                type={piece.type}
+                                                gamePieceStyle={user?.gamePieceStyle}
+                                            />
                                         </button>
                                     </div>
                                 ))}
@@ -601,7 +678,10 @@ export function Play({ user }) {
                                                                                     : 'none'
                                                                         }}
                                                                     >
-                                                                        {cell.type}
+                                                                        <PieceText
+                                                                            type={cell.type}
+                                                                            gamePieceStyle={user?.gamePieceStyle}
+                                                                        />
                                                                     </span>
                                                                 ) : (
                                                                     ''
@@ -630,7 +710,10 @@ export function Play({ user }) {
                                             aria-label={`Select your captured ${piece.type}`}
                                             onClick={() => handleCapturedPieceClick('sente', piece)}
                                         >
-                                            {piece.type}
+                                            <PieceText
+                                                type={piece.type}
+                                                gamePieceStyle={user?.gamePieceStyle}
+                                            />
                                         </button>
                                     </div>
                                 ))}
@@ -665,6 +748,63 @@ export function Play({ user }) {
                 </div>
 
             </section>
+            {promotionPrompt && (
+                <div
+                    className="promotion-dialog-backdrop"
+                    onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            handlePromotionChoice(false);
+                        } else if (event.key === 'Tab') {
+                            const buttons = event.currentTarget.querySelectorAll(
+                                'button:not(:disabled)'
+                            );
+                            const firstButton = buttons[0];
+                            const lastButton = buttons[buttons.length - 1];
+                            if (event.shiftKey && document.activeElement === firstButton) {
+                                event.preventDefault();
+                                lastButton.focus();
+                            } else if (!event.shiftKey && document.activeElement === lastButton) {
+                                event.preventDefault();
+                                firstButton.focus();
+                            }
+                        }
+                    }}
+                >
+                    <div
+                        className="promotion-dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="promotion-dialog-title"
+                        aria-describedby="promotion-dialog-description"
+                    >
+                        <p className="promotion-dialog-eyebrow">Promotion available</p>
+                        <h2 id="promotion-dialog-title">
+                            Promote your {pieceNames[promotionPrompt.pieceType]?.toLowerCase()}?
+                        </h2>
+                        <p id="promotion-dialog-description">
+                            Promoting changes how this piece moves. You can also keep it as it is.
+                        </p>
+                        <div className="promotion-dialog-actions">
+                            <button
+                                type="button"
+                                className="promotion-dialog-secondary"
+                                onClick={() => handlePromotionChoice(false)}
+                            >
+                                Keep unpromoted
+                            </button>
+                            <button
+                                type="button"
+                                className="promotion-dialog-primary"
+                                autoFocus
+                                onClick={() => handlePromotionChoice(true)}
+                            >
+                                Promote
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </main>
     );
 }
