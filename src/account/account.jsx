@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { deleteAccount, getRecentGames } from '../auth';
 
 export function Account({ user, onUserChange, authLoading }) {
@@ -157,11 +158,13 @@ export function Account({ user, onUserChange, authLoading }) {
                 {authLoading || gamesLoading ? (
                     <p aria-live="polite">Loading games...</p>
                 ) : !user ? (
-                    <p>Sign in to see your game history.</p>
+                    <p>Log in to view your game history.</p>
                 ) : gamesError ? (
                     <p role="alert">Unable to load games: {gamesError}</p>
                 ) : recentGames.length === 0 ? (
-                    <p>No games have been recorded yet.</p>
+                    <p>
+                        No games yet. <Link to="/play">Play some shogi!</Link>
+                    </p>
                 ) : (
                     <ol>
                         {recentGames.map((game, index) => {
