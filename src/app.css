@@ -286,6 +286,34 @@ footer a {
     box-sizing: border-box;
 }
 
+.shogi-board td button {
+    position: relative;
+}
+
+.legal-move-indicator {
+    position: absolute;
+    z-index: 0;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-color: rgba(190, 190, 190, 0.8);
+    pointer-events: none;
+}
+
+.legal-move-indicator.capture {
+    z-index: 2;
+    width: 48px;
+    height: 48px;
+    border: 3px solid rgba(190, 190, 190, 0.8);
+    background-color: transparent;
+    box-sizing: border-box;
+}
+
+.board-piece-label {
+    position: relative;
+    z-index: 1;
+}
+
 .shogi-board td button:hover,
 .shogi-board-piece button:hover {
     background-color: var(--hover-gray);

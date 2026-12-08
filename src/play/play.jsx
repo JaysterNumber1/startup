@@ -69,6 +69,140 @@ const mockMoves = ['☗P-7f', '☖ P-3d', '☗P-2f', '☖ P-8d', '☗ P-2e', '�
 
 const turnDuration = 5;
 
+const isValidMove = (board, piece, from, to) => {
+    const rowDelta = to.row - from.row;
+    const colDelta = to.col - from.col;
+    const absRowDelta = Math.abs(rowDelta);
+    const absColDelta = Math.abs(colDelta);
+    const forward = piece.player === 'sente' ? -1 : 1;
+    const targetPiece = board[to.row][to.col];
+
+    if (
+        (rowDelta === 0 && colDelta === 0) ||
+        targetPiece?.player === piece.player
+    ) {
+        return false;
+    }
+
+    const pathIsClear = () => {
+        const rowStep = Math.sign(rowDelta);
+        const colStep = Math.sign(colDelta);
+        let row = from.row + rowStep;
+        let col = from.col + colStep;
+
+        while (row !== to.row || col !== to.col) {
+            if (board[row][col] !== null) {
+                return false;
+            }
+            row += rowStep;
+            col += colStep;
+        }
+        return true;
+    };
+
+    const isGoldMovement = () =>
+        (rowDelta === forward && absColDelta <= 1) ||
+        (rowDelta === 0 && absColDelta === 1) ||
+        (rowDelta === -forward && colDelta === 0);
+
+    switch (piece.type) {
+        case '歩':
+            return rowDelta === forward && colDelta === 0;
+        case '香':
+            return colDelta === 0 && rowDelta * forward > 0 && pathIsClear();
+        case '桂':
+            return rowDelta === 2 * forward && absColDelta === 1;
+        case '銀':
+            return (
+                (rowDelta === forward && absColDelta <= 1) ||
+                (rowDelta === -forward && absColDelta === 1)
+            );
+        case '金':
+        case 'と':
+        case '杏':
+        case '圭':
+        case '全':
+            return isGoldMovement();
+        case '王':
+        case '玉':
+            return absRowDelta <= 1 && absColDelta <= 1;
+        case '飛':
+            return (
+                ((rowDelta === 0) !== (colDelta === 0)) && pathIsClear()
+            );
+        case '竜':
+            return (
+                (((rowDelta === 0) !== (colDelta === 0)) && pathIsClear()) ||
+                (absRowDelta === 1 && absColDelta === 1)
+            );
+        case '角':
+            return absRowDelta === absColDelta && pathIsClear();
+        case '馬':
+            return (
+                (absRowDelta === absColDelta && pathIsClear()) ||
+                (absRowDelta + absColDelta === 1)
+            );
+        default:
+            return false;
+    }
+};
+
+const isValidDrop = (board, piece, row, col) => {
+    if (board[row][col] !== null) {
+        return false;
+    }
+
+    const lastRow = piece.player === 'sente' ? 0 : 8;
+    const lastTwoRows = piece.player === 'sente' ? [0, 1] : [7, 8];
+
+    if (
+        ((piece.type === '歩' || piece.type === '香') && row === lastRow) ||
+        (piece.type === '桂' && lastTwoRows.includes(row))
+    ) {
+        return false;
+    }
+
+    if (
+        piece.type === '歩' &&
+        board.some((boardRow) =>
+            boardRow[col]?.player === piece.player &&
+            boardRow[col]?.type === '歩'
+        )
+    ) {
+        return false;
+    }
+
+    return true;
+};
+
+const getLegalMoveSquares = (board, piece, from) => {
+    const legalSquares = new Set();
+
+    board.forEach((row, rowIndex) => {
+        row.forEach((_, colIndex) => {
+            if (isValidMove(board, piece, from, { row: rowIndex, col: colIndex })) {
+                legalSquares.add(`${rowIndex},${colIndex}`);
+            }
+        });
+    });
+
+    return legalSquares;
+};
+
+const getLegalDropSquares = (board, piece) => {
+    const legalSquares = new Set();
+
+    board.forEach((row, rowIndex) => {
+        row.forEach((_, colIndex) => {
+            if (isValidDrop(board, piece, rowIndex, colIndex)) {
+                legalSquares.add(`${rowIndex},${colIndex}`);
+            }
+        });
+    });
+
+    return legalSquares;
+};
+
 const formatTime = (seconds) => {
     const minutes = Math.floor(seconds / 60);
     const remainingSeconds = seconds % 60;
@@ -109,6 +243,19 @@ export function Play({ user }) {
         gote: [new Piece('gote-captured-pawn', '歩', 'gote')]
     }));
     const [selectedCapturedPiece, setSelectedCapturedPiece] = useState(null);
+    const selectedBoardPiece = selectedSquare
+        ? board[selectedSquare.row]?.[selectedSquare.col]
+        : null;
+    const selectedHandPiece = selectedCapturedPiece
+        ? capturedPieces[selectedCapturedPiece.player].find(
+              (piece) => piece.id === selectedCapturedPiece.id
+          )
+        : null;
+    const legalMoveSquares = selectedBoardPiece
+        ? getLegalMoveSquares(board, selectedBoardPiece, selectedSquare)
+        : selectedHandPiece
+          ? getLegalDropSquares(board, selectedHandPiece)
+          : new Set();
 
     useEffect(() => {
         let messageIndex = 0;
@@ -220,6 +367,9 @@ export function Play({ user }) {
                 setSelectedCapturedPiece(null);
                 return;
             }
+            if (!isValidDrop(board, pieceToDrop, row, col)) {
+                return;
+            }
 
             const newBoard = board.map((r) => [...r]);
             newBoard[row][col] = new Piece(
@@ -246,13 +396,19 @@ export function Play({ user }) {
         } else {
             const newBoard = board.map((r) => [...r]);
             const movingPiece = newBoard[selectedSquare.row][selectedSquare.col];
-            const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
-
-            //deselect if own piece (either same or other owned)
-            if (targetPiece !== null && targetPiece.player === movingPiece.player) {
+            if (!movingPiece) {
                 setSelectedSquare(null);
                 return;
             }
+            if (targetPiece?.player === movingPiece.player) {
+                setSelectedSquare(null);
+                return;
+            }
+            if (!isValidMove(board, movingPiece, selectedSquare, { row, col })) {
+                return;
+            }
+
+            const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
 
             //if capturing opponent's piece
             if (targetPiece !== null && targetPiece.player !== movingPiece.player) {
@@ -287,18 +443,24 @@ export function Play({ user }) {
 
             newBoard[row][col] = movingPiece;
 
-            const isSenteInZone = movingPiece.player === 'sente' && row <= 2;
-            const isGoteInZone = movingPiece.player === 'gote' && row >= 6;
-            const promotableTypes = ['歩', '香', '桂', '銀', '飛', '角'];
+            const lastRow = movingPiece.player === 'sente' ? 0 : 8;
+            const isInPromotionZone = (squareRow) =>
+                movingPiece.player === 'sente' ? squareRow <= 2 : squareRow >= 6;
+            const canPromote = ['歩', '香', '桂', '銀', '飛', '角'].includes(movingPiece.type);
+            const mustPromote =
+                ((movingPiece.type === '歩' || movingPiece.type === '香') && row === lastRow) ||
+                (movingPiece.type === '桂' &&
+                    (movingPiece.player === 'sente' ? row <= 1 : row >= 7));
 
             if (
                 !capturedKing &&
-                (isSenteInZone || isGoteInZone) &&
-                promotableTypes.includes(movingPiece.type) &&
+                canPromote &&
                 !movingPiece.promoted
             ) {
-                // browser prompt, make custom later.
-                const shouldPromote = window.confirm(`Promote ${movingPiece.type}?`);
+                const shouldPromote =
+                    mustPromote ||
+                    ((isInPromotionZone(selectedSquare.row) || isInPromotionZone(row)) &&
+                        window.confirm(`Promote ${movingPiece.type}?`));
                 if (shouldPromote) {
                     movingPiece.promote();
                 }
@@ -396,6 +558,9 @@ export function Play({ user }) {
                                                 const isSelected =
                                                     selectedSquare?.row === rowIndex &&
                                                     selectedSquare?.col === colIndex;
+                                                const isLegalMove = legalMoveSquares.has(
+                                                    `${rowIndex},${colIndex}`
+                                                );
 
                                                 return (
                                                     <td key={colIndex}>
@@ -403,8 +568,15 @@ export function Play({ user }) {
                                                             className={isSelected ? 'selected' : ''}
                                                             onClick={() => handleSquareClick(rowIndex, colIndex)}
                                                         >
+                                                            {isLegalMove && (
+                                                                <span
+                                                                    className={`legal-move-indicator${cell ? ' capture' : ''}`}
+                                                                    aria-hidden="true"
+                                                                />
+                                                            )}
                                                             {cell ? (
                                                                 <span
+                                                                    className="board-piece-label"
                                                                     style={{
                                                                         display: 'inline-block',
                                                                         transform:
