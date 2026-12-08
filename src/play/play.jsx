@@ -65,9 +65,40 @@ const mockChatMessages = [
     { sender: 'You', text: 'Take your time.' }
 ];
 
-const mockMoves = ['☗P-7f', '☖ P-3d', '☗P-2f', '☖ P-8d', '☗ P-2e', '☖ P-8e'];
+const pieceNames = {
+    '歩': 'Pawn',
+    '香': 'Lance',
+    '桂': 'Knight',
+    '銀': 'Silver',
+    '金': 'Gold',
+    '王': 'King',
+    '玉': 'King',
+    '飛': 'Rook',
+    '角': 'Bishop',
+    'と': 'Promoted pawn',
+    '杏': 'Promoted lance',
+    '圭': 'Promoted knight',
+    '全': 'Promoted silver',
+    '竜': 'Dragon',
+    '馬': 'Horse'
+};
 
-const turnDuration = 5;
+const describeSquare = ({ row, col }) =>
+    `${String.fromCharCode('a'.charCodeAt(0) + col)}${9 - row}`;
+
+const MoveNotation = ({ move }) => (
+    <span>
+        <strong>{move.turnLabel}</strong>{' '}
+        <span
+            className={`move-history-piece${move.player === 'gote' ? ' opponent' : ''}`}
+            aria-hidden="true"
+        >
+            {move.pieceType}
+        </span>{' '}
+        {pieceNames[move.pieceType] ?? 'Piece'} ({move.pieceType}):{' '}
+        {move.from ? describeSquare(move.from) : 'hand'} → {describeSquare(move.to)}
+    </span>
+);
 
 const isValidMove = (board, piece, from, to) => {
     const rowDelta = to.row - from.row;
@@ -219,13 +250,10 @@ export function Play({ user }) {
     const [timerState, setTimerState] = useState({
         sente: 600,
         gote: 600,
-        activePlayer: 'sente',
-        secondsInTurn: 0
+        activePlayer: 'sente'
     });
-    const [lastMove, setLastMove] = useState(mockMoves[mockMoves.length - 1]);
-    const [moveHistory, setMoveHistory] = useState(() =>
-        mockMoves.map((notation, index) => ({ id: `initial-move-${index}`, notation }))
-    );
+    const [lastMove, setLastMove] = useState(null);
+    const [moveHistory, setMoveHistory] = useState([]);
     const [chatMessages, setChatMessages] = useState([
         { id: 'initial-1', sender: 'You', text: 'Man, that was a terrible move!' },
         { id: 'initial-2', sender: 'Opponent', text: 'Why did you do that?' },
@@ -243,6 +271,7 @@ export function Play({ user }) {
         gote: [new Piece('gote-captured-pawn', '歩', 'gote')]
     }));
     const [selectedCapturedPiece, setSelectedCapturedPiece] = useState(null);
+    const nextMoveId = useRef(1);
     const selectedBoardPiece = selectedSquare
         ? board[selectedSquare.row]?.[selectedSquare.col]
         : null;
@@ -256,6 +285,20 @@ export function Play({ user }) {
         : selectedHandPiece
           ? getLegalDropSquares(board, selectedHandPiece)
           : new Set();
+
+    const recordMove = (player, pieceType, from, to) => {
+        const moveNumber = nextMoveId.current++;
+        const move = {
+            id: `move-${moveNumber}`,
+            turnLabel: `${Math.ceil(moveNumber / 2)}${player === 'sente' ? 'a' : 'b'}`,
+            player,
+            pieceType,
+            from,
+            to
+        };
+        setLastMove(move);
+        setMoveHistory((previous) => [...previous, move]);
+    };
 
     useEffect(() => {
         let messageIndex = 0;
@@ -275,34 +318,16 @@ export function Play({ user }) {
         const intervalId = window.setInterval(() => {
             setTimerState((previous) => {
                 const activeTime = previous[previous.activePlayer];
-                if (activeTime === 0) {
+                if (gameFinishedRef.current || activeTime <= 0) {
                     return previous;
                 }
 
-                const secondsInTurn = previous.secondsInTurn + 1;
-                const switchTurn = secondsInTurn === turnDuration;
-                const nextPlayer = previous.activePlayer === 'sente' ? 'gote' : 'sente';
-
                 return {
                     ...previous,
-                    [previous.activePlayer]: activeTime - 1,
-                    activePlayer: switchTurn ? nextPlayer : previous.activePlayer,
-                    secondsInTurn: switchTurn ? 0 : secondsInTurn
+                    [previous.activePlayer]: activeTime - 1
                 };
             });
         }, 1000);
-
-        return () => window.clearInterval(intervalId);
-    }, []);
-
-    useEffect(() => {
-        let moveIndex = 0;
-        const intervalId = window.setInterval(() => {
-            const move = mockMoves[Math.floor(Math.random() * mockMoves.length)];
-            const id = `mock-move-${moveIndex++}`;
-            setLastMove(move);
-            setMoveHistory((previous) => [...previous, { id, notation: move }]);
-        }, 3000);
 
         return () => window.clearInterval(intervalId);
     }, []);
@@ -336,7 +361,7 @@ export function Play({ user }) {
     }, []);
 
     const handleCapturedPieceClick = (player, piece) => {
-        if (gameFinishedRef.current) {
+        if (gameFinishedRef.current || player !== timerState.activePlayer) {
             return;
         }
         setSelectedSquare(null);
@@ -353,8 +378,16 @@ export function Play({ user }) {
         const targetPiece = board[row][col];
 
         if (selectedCapturedPiece) {
+            if (selectedCapturedPiece.player !== timerState.activePlayer) {
+                setSelectedCapturedPiece(null);
+                return;
+            }
+
             if (targetPiece !== null) {
-                if (targetPiece.player === selectedCapturedPiece.player) {
+                if (
+                    targetPiece.player === selectedCapturedPiece.player &&
+                    targetPiece.player === timerState.activePlayer
+                ) {
                     setSelectedCapturedPiece(null);
                     setSelectedSquare({ row, col });
                 }
@@ -379,24 +412,33 @@ export function Play({ user }) {
                 pieceToDrop.promoted
             );
             setBoard(newBoard);
+            recordMove(pieceToDrop.player, pieceToDrop.type, null, { row, col });
             setCapturedPieces((previous) => ({
                 ...previous,
                 [selectedCapturedPiece.player]: previous[selectedCapturedPiece.player].filter(
                     (piece) => piece.id !== selectedCapturedPiece.id
                 )
             }));
+            setTimerState((previous) => ({
+                ...previous,
+                activePlayer: pieceToDrop.player === 'sente' ? 'gote' : 'sente'
+            }));
             setSelectedCapturedPiece(null);
             return;
         }
 
         if (!selectedSquare) {
-            if (targetPiece !== null) {
+            if (targetPiece?.player === timerState.activePlayer) {
                 setSelectedSquare({ row, col });
             }
         } else {
             const newBoard = board.map((r) => [...r]);
             const movingPiece = newBoard[selectedSquare.row][selectedSquare.col];
             if (!movingPiece) {
+                setSelectedSquare(null);
+                return;
+            }
+            if (movingPiece.player !== timerState.activePlayer) {
                 setSelectedSquare(null);
                 return;
             }
@@ -408,6 +450,7 @@ export function Play({ user }) {
                 return;
             }
 
+            const originalPieceType = movingPiece.type;
             const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
 
             //if capturing opponent's piece
@@ -466,16 +509,26 @@ export function Play({ user }) {
                 }
             }
 
+            recordMove(
+                movingPiece.player,
+                originalPieceType,
+                selectedSquare,
+                { row, col }
+            );
+
             setBoard(newBoard);
+            setTimerState((previous) => ({
+                ...previous,
+                activePlayer: movingPiece.player === 'sente' ? 'gote' : 'sente'
+            }));
             setSelectedSquare(null);
 
         }
     };
 
     return (
-        <main className="container py-5">
+        <main id="play-page" className="container">
             <section id="play-area">
-                <h2>Play Shogi</h2>
                 {gameResult && (
                     <p role="status">
                         {gameResult === 'you' ? 'You won!' : 'You lost!'}
@@ -500,19 +553,6 @@ export function Play({ user }) {
                         id="timer-history-column"
                         style={{ height: boardColumnHeight ? `${boardColumnHeight}px` : undefined }}
                     >
-                        <section id="timer-section" className="play-area-sub-section">
-                            <h3>Timer</h3>
-                            <p>Opponent: {formatTime(timerState.gote)}</p>
-                            <p>
-                                Current Turn: {timerState.activePlayer === 'sente' ? 'You' : 'Opponent'}
-                            </p>
-                            <p>You: {formatTime(timerState.sente)}</p>
-                            <div id="last-move">
-                                <h3>Last Move</h3>
-                                <p>{lastMove}</p>
-                            </div>
-                        </section>
-
                         <section id="move-notation" className="play-area-sub-section">
                             <h3>Game History</h3>
                             <ol
@@ -521,7 +561,9 @@ export function Play({ user }) {
                                 aria-live="polite"
                             >
                                 {moveHistory.map((move) => (
-                                    <li key={move.id}>{move.notation}</li>
+                                    <li key={move.id}>
+                                        <MoveNotation move={move} />
+                                    </li>
                                 ))}
                             </ol>
                         </section>
@@ -537,6 +579,7 @@ export function Play({ user }) {
                                             className={
                                                 selectedCapturedPiece?.id === piece.id ? 'selected' : ''
                                             }
+                                            disabled={timerState.activePlayer !== 'gote' || Boolean(gameResult)}
                                             aria-label={`Select opponent's captured ${piece.type}`}
                                             onClick={() => handleCapturedPieceClick('gote', piece)}
                                         >
@@ -550,54 +593,68 @@ export function Play({ user }) {
                         <section id="board-section" className="play-area-sub-section">
                             <h3>Board - WebSocket to keep playing!</h3>
 
-                            <table className="shogi-board">
-                                <tbody>
-                                    {board.map((row, rowIndex) => (
-                                        <tr key={rowIndex}>
-                                            {row.map((cell, colIndex) => {
-                                                const isSelected =
-                                                    selectedSquare?.row === rowIndex &&
-                                                    selectedSquare?.col === colIndex;
-                                                const isLegalMove = legalMoveSquares.has(
-                                                    `${rowIndex},${colIndex}`
-                                                );
-
-                                                return (
-                                                    <td key={colIndex}>
-                                                        <button
-                                                            className={isSelected ? 'selected' : ''}
-                                                            onClick={() => handleSquareClick(rowIndex, colIndex)}
-                                                        >
-                                                            {isLegalMove && (
-                                                                <span
-                                                                    className={`legal-move-indicator${cell ? ' capture' : ''}`}
-                                                                    aria-hidden="true"
-                                                                />
-                                                            )}
-                                                            {cell ? (
-                                                                <span
-                                                                    className="board-piece-label"
-                                                                    style={{
-                                                                        display: 'inline-block',
-                                                                        transform:
-                                                                            cell.player === 'gote'
-                                                                                ? 'rotate(180deg)'
-                                                                                : 'none'
-                                                                    }}
-                                                                >
-                                                                    {cell.type}
-                                                                </span>
-                                                            ) : (
-                                                                ''
-                                                            )}
-                                                        </button>
-                                                    </td>
-                                                );
-                                            })}
-                                        </tr>
+                            <div className="shogi-board-layout">
+                                <div className="shogi-file-labels">
+                                    {board[0].map((_, colIndex) => (
+                                        <span key={colIndex}>
+                                            {String.fromCharCode('a'.charCodeAt(0) + colIndex)}
+                                        </span>
                                     ))}
-                                </tbody>
-                            </table>
+                                </div>
+                                <div className="shogi-rank-labels">
+                                    {board.map((_, rowIndex) => (
+                                        <span key={rowIndex}>{9 - rowIndex}</span>
+                                    ))}
+                                </div>
+                                <table className="shogi-board">
+                                    <tbody>
+                                        {board.map((row, rowIndex) => (
+                                            <tr key={rowIndex}>
+                                                {row.map((cell, colIndex) => {
+                                                    const isSelected =
+                                                        selectedSquare?.row === rowIndex &&
+                                                        selectedSquare?.col === colIndex;
+                                                    const isLegalMove = legalMoveSquares.has(
+                                                        `${rowIndex},${colIndex}`
+                                                    );
+
+                                                    return (
+                                                        <td key={colIndex}>
+                                                            <button
+                                                                className={isSelected ? 'selected' : ''}
+                                                                onClick={() => handleSquareClick(rowIndex, colIndex)}
+                                                            >
+                                                                {isLegalMove && (
+                                                                    <span
+                                                                        className={`legal-move-indicator${cell ? ' capture' : ''}`}
+                                                                        aria-hidden="true"
+                                                                    />
+                                                                )}
+                                                                {cell ? (
+                                                                    <span
+                                                                        className="board-piece-label"
+                                                                        style={{
+                                                                            display: 'inline-block',
+                                                                            transform:
+                                                                                cell.player === 'gote'
+                                                                                    ? 'rotate(180deg)'
+                                                                                    : 'none'
+                                                                        }}
+                                                                    >
+                                                                        {cell.type}
+                                                                    </span>
+                                                                ) : (
+                                                                    ''
+                                                                )}
+                                                            </button>
+                                                        </td>
+                                                    );
+                                                })}
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         </section>
 
                         <section id="player-captured" className="play-area-sub-section">
@@ -609,6 +666,7 @@ export function Play({ user }) {
                                             className={
                                                 selectedCapturedPiece?.id === piece.id ? 'selected' : ''
                                             }
+                                            disabled={timerState.activePlayer !== 'sente' || Boolean(gameResult)}
                                             aria-label={`Select your captured ${piece.type}`}
                                             onClick={() => handleCapturedPieceClick('sente', piece)}
                                         >
@@ -621,20 +679,33 @@ export function Play({ user }) {
                         </section>
                     </div>
 
-                    <section
-                        id="game-chat"
-                        className="play-area-sub-section"
+                    <div
+                        id="right-info-column"
                         style={{ height: boardColumnHeight ? `${boardColumnHeight}px` : undefined }}
                     >
-                        <h3>Game Chat - One of the WebSocket uses!</h3>
-                        <div id="live-chat" ref={chatContainerRef} aria-live="polite">
-                            {chatMessages.map((message) => (
-                                <p key={message.id}>
-                                    {message.sender}: {message.text}
-                                </p>
-                            ))}
-                        </div>
-                    </section>
+                        <section id="timer-section" className="play-area-sub-section">
+                            <h3>Timer</h3>
+                            <p>Opponent: {formatTime(timerState.gote)}</p>
+                            <p>
+                                Current Turn: {timerState.activePlayer === 'sente' ? 'You' : 'Opponent'}
+                            </p>
+                            <p>You: {formatTime(timerState.sente)}</p>
+                            <div id="last-move">
+                                <h3>Last Move</h3>
+                                <p>{lastMove ? <MoveNotation move={lastMove} /> : 'No moves yet'}</p>
+                            </div>
+                        </section>
+                        <section id="game-chat" className="play-area-sub-section">
+                            <h3>Game Chat - One of the WebSocket uses!</h3>
+                            <div id="live-chat" ref={chatContainerRef} aria-live="polite">
+                                {chatMessages.map((message) => (
+                                    <p key={message.id}>
+                                        {message.sender}: {message.text}
+                                    </p>
+                                ))}
+                            </div>
+                        </section>
+                    </div>
                 </div>
 
             </section>
