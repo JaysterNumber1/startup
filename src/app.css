@@ -37,6 +37,13 @@ body {
     flex-direction: column;
 }
 
+#root,
+#root > div {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+}
+
 header {
     display: flex;
     align-items: center;
@@ -305,12 +312,15 @@ footer a {
 }
 
 .shogi-board {
-    grid-column: 2;
-    grid-row: 2;
     border-collapse: collapse;
     margin: 0;
     background-color: var(--board-color);
     border: 4px solid var(--brown-dark);
+}
+
+.shogi-board-layout .shogi-board {
+    grid-column: 2;
+    grid-row: 2;
 }
 
 .shogi-board td {
@@ -379,7 +389,7 @@ footer a {
     width: 16px;
     height: 16px;
     border-radius: 50%;
-    background-color: rgba(190, 190, 190, 0.8);
+    background-color: rgba(255, 255, 255, 0.85);
     pointer-events: none;
 }
 
@@ -387,7 +397,7 @@ footer a {
     z-index: 2;
     width: 48px;
     height: 48px;
-    border: 3px solid rgba(190, 190, 190, 0.8);
+    border: 3px solid rgba(255, 255, 255, 0.85);
     background-color: transparent;
     box-sizing: border-box;
 }
@@ -395,6 +405,29 @@ footer a {
 .board-piece-label {
     position: relative;
     z-index: 1;
+}
+
+.cartoon-piece-image {
+    display: inline-block;
+    width: 1.5em;
+    height: 1.5em;
+    object-fit: contain;
+    object-position: center;
+    vertical-align: middle;
+    pointer-events: none;
+}
+
+.board-piece-label.cartoon-piece-label {
+    width: 100%;
+    height: 100%;
+}
+
+.board-piece-label.cartoon-piece-label .cartoon-piece-image,
+.shogi-board-piece button .cartoon-piece-image,
+#rules-pieces .rules-piece-board button .cartoon-piece-image {
+    display: block;
+    width: 100%;
+    height: 100%;
 }
 
 .piece-promotion-mark {
@@ -409,6 +442,11 @@ footer a {
     font-size: 1.15em;
     line-height: 1;
     vertical-align: middle;
+}
+
+.move-history-piece .cartoon-piece-image {
+    width: 1em;
+    height: 1em;
 }
 
 .move-history-piece.opponent {
@@ -540,6 +578,104 @@ footer a {
     background-color: var(--green);
 }
 
+#rules-pieces {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+    padding: 1rem;
+    border-radius: 12px;
+    background-color: var(--beige);
+}
+
+.rules-piece-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+}
+
+.rules-piece-card {
+    min-width: 0;
+    margin: 0;
+    padding: 1.25rem;
+    border: 1px solid #d8c9b2;
+    border-radius: 12px;
+    background-color: var(--cream);
+}
+
+.rules-piece-card h2 {
+    margin-bottom: 0.85rem;
+    font-size: 1.1rem;
+}
+
+.rules-piece-card h2 .cartoon-piece-image {
+    width: 1.1em;
+    height: 1.1em;
+}
+
+.rules-piece-layout {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    align-items: center;
+    gap: 0.75rem;
+}
+
+#rules-pieces .rules-piece-board {
+    grid-column: auto;
+    grid-row: auto;
+    width: 168px;
+    height: 168px;
+    table-layout: fixed;
+}
+
+#rules-pieces .rules-piece-board td {
+    width: 32px;
+    height: 32px;
+}
+
+#rules-pieces .rules-piece-board button {
+    font-size: 1rem;
+}
+
+.rules-piece-details {
+    min-width: 0;
+    min-height: 6rem;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding-left: 0.75rem;
+    border-left: 1px solid #d8c9b2;
+}
+
+.rules-piece-details h3 {
+    margin: 0 0 0.2rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.rules-piece-details p {
+    margin: 0.3rem 0 0;
+    font-size: 0.78rem;
+    line-height: 1.45;
+}
+
+.rules-piece-details .rules-piece-symbol {
+    margin: 0;
+    color: var(--brown-dark);
+    font-size: 1.7rem;
+    font-weight: 700;
+    line-height: 1.1;
+}
+
+.rules-piece-details .rules-piece-symbol .cartoon-piece-image {
+    width: 1.7em;
+    height: 1.7em;
+}
+
+.rules-piece-details .rules-piece-name {
+    font-size: 0.8rem;
+}
+
 .not-found-image {
     width: 30vw;
     height: auto;
@@ -626,5 +762,24 @@ footer a {
 
     .shogi-board button {
         font-size: 5vw;
+    }
+}
+
+@media (max-width: 899.98px) {
+    .rules-piece-pair {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 520px) {
+    .rules-piece-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .rules-piece-details {
+        min-height: 0;
+        padding: 0.75rem 0 0;
+        border-top: 1px solid #d8c9b2;
+        border-left: 0;
     }
 }

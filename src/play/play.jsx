@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import '/src/app.css';
 import { Piece } from './Piece';
+import { PieceText } from './PieceText';
 import { saveGameHistory } from '../auth';
 
 const createInitialBoard = () => [
@@ -74,41 +75,6 @@ const pieceNames = {
     '全': 'Promoted silver',
     '竜': 'Dragon',
     '馬': 'Horse'
-};
-
-const englishPieceLabels = {
-    '歩': 'P',
-    '香': 'L',
-    '桂': 'N',
-    '銀': 'S',
-    '金': 'G',
-    '王': 'K',
-    '玉': 'K',
-    '飛': 'R',
-    '角': 'B',
-    'と': 'P',
-    '杏': 'L',
-    '圭': 'N',
-    '全': 'S',
-    '竜': 'R',
-    '馬': 'B'
-};
-
-const promotedPieceTypes = new Set(['と', '杏', '圭', '全', '竜', '馬']);
-
-const PieceText = ({ type, gamePieceStyle }) => {
-    if (gamePieceStyle !== 'english-names' || !englishPieceLabels[type]) {
-        return type;
-    }
-
-    return (
-        <span>
-            {englishPieceLabels[type]}
-            {promotedPieceTypes.has(type) && (
-                <sup className="piece-promotion-mark" aria-hidden="true">+</sup>
-            )}
-        </span>
-    );
 };
 
 const describeSquare = ({ row, col }) =>
@@ -669,7 +635,11 @@ export function Play({ user }) {
                                                                 )}
                                                                 {cell ? (
                                                                     <span
-                                                                        className="board-piece-label"
+                                                                        className={
+                                                                            user?.gamePieceStyle === 'cartoony'
+                                                                                ? 'board-piece-label cartoon-piece-label'
+                                                                                : 'board-piece-label'
+                                                                        }
                                                                         style={{
                                                                             display: 'inline-block',
                                                                             transform:
@@ -735,7 +705,16 @@ export function Play({ user }) {
                             <p>You: {formatTime(timerState.sente)}</p>
                             <div id="last-move">
                                 <h3>Last Move</h3>
-                                <p>{lastMove ? <MoveNotation move={lastMove} /> : 'No moves yet'}</p>
+                                <p>
+                                    {lastMove
+                                        ? (
+                                            <MoveNotation
+                                                move={lastMove}
+                                                gamePieceStyle={user?.gamePieceStyle}
+                                            />
+                                        )
+                                        : 'No moves yet'}
+                                </p>
                             </div>
                         </section>
                         <section id="game-chat" className="play-area-sub-section">
