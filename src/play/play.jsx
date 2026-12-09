@@ -373,11 +373,14 @@ export function Play({ user, isActive = true }) {
     const [gameRoomError, setGameRoomError] = useState('');
     const [gameRoomConnection, setGameRoomConnection] = useState('disconnected');
     const [isGameRoomRequestPending, setIsGameRoomRequestPending] = useState(false);
+    const [gameSyncError, setGameSyncError] = useState('');
     const [chatMessages, setChatMessages] = useState([]);
     const [chatDraft, setChatDraft] = useState('');
     const [chatError, setChatError] = useState('');
     const gameRoomSocketRef = useRef(null);
     const liveChatRef = useRef(null);
+    const applyGameStateRef = useRef(null);
+    const finishGameRef = useRef(null);
     const nextMoveId = useRef(1);
     const selectedBoardPiece = selectedSquare
         ? board[selectedSquare.row]?.[selectedSquare.col]
@@ -396,6 +399,8 @@ export function Play({ user, isActive = true }) {
         sente: isKingInCheck(board, 'sente'),
         gote: isKingInCheck(board, 'gote')
     };
+    const mySide = gameRoom?.role ?? 'sente';
+    const opponentSide = getOpponent(mySide);
 
     useEffect(() => () => {
         gameRoomSocketRef.current?.close();
@@ -409,9 +414,24 @@ export function Play({ user, isActive = true }) {
 
     const connectToGameRoom = useCallback((room) => {
         gameRoomSocketRef.current?.close();
+        gameFinishedRef.current = false;
+        nextMoveId.current = 1;
+        setBoard(createInitialBoard());
+        setCapturedPieces({ sente: [], gote: [] });
+        setTimerState({ sente: 600, gote: 600, activePlayer: 'sente' });
+        setMoveHistory([]);
+        setLastMove(null);
+        setSelectedSquare(null);
+        setSelectedCapturedPiece(null);
+        setPromotionPrompt(null);
+        setGameResult(null);
+        setGameEndReason(null);
+        setIsGameResultDialogOpen(false);
+        setHistoryError('');
         setGameRoom(room);
         setGameRoomError('');
         setGameRoomConnection('connecting');
+        setGameSyncError('');
         setChatMessages([]);
         setChatDraft('');
         setChatError('');
@@ -441,6 +461,13 @@ export function Play({ user, isActive = true }) {
                         seats: message.seats
                     }
                     : currentRoom);
+            } else if (message.type === 'game:state') {
+                applyGameStateRef.current?.(message.state);
+            } else if (message.type === 'game:error') {
+                if (message.state) {
+                    applyGameStateRef.current?.(message.state);
+                }
+                setGameSyncError(message.message);
             } else if (message.type === 'chat:message' && message.message?.id) {
                 setChatMessages((previous) => [...previous, message.message].slice(-100));
             } else if (message.type === 'chat:error') {
@@ -459,6 +486,30 @@ export function Play({ user, isActive = true }) {
             }
         };
     }, []);
+
+    function sendGameState(state) {
+        if (!gameRoom) {
+            return;
+        }
+
+        const socket = gameRoomSocketRef.current;
+        if (
+            gameRoom.status !== 'active' ||
+            gameRoomConnection !== 'connected' ||
+            !socket ||
+            socket.readyState !== WebSocket.OPEN
+        ) {
+            setGameSyncError('The game room is disconnected; this move was not synchronized.');
+            return;
+        }
+
+        try {
+            socket.send(JSON.stringify({ type: 'game:sync', state }));
+            setGameSyncError('');
+        } catch (error) {
+            setGameSyncError(`Unable to synchronize move: ${error.message}`);
+        }
+    }
 
     async function handleCreateGameRoom() {
         setIsGameRoomRequestPending(true);
@@ -531,6 +582,48 @@ export function Play({ user, isActive = true }) {
         }
     }, [userEmail]);
 
+    finishGameRef.current = finishGame;
+
+    const applySynchronizedGameState = useCallback((state) => {
+        if (
+            !state ||
+            !Array.isArray(state.board) ||
+            !state.capturedPieces ||
+            !state.timerState ||
+            !Array.isArray(state.moveHistory)
+        ) {
+            setGameSyncError('Received an invalid synchronized game state.');
+            return;
+        }
+
+        const restorePiece = (piece) => piece
+            ? new Piece(piece.id, piece.type, piece.player, piece.promoted)
+            : null;
+        const restoredBoard = state.board.map((row) => row.map(restorePiece));
+        const restoredCapturedPieces = {
+            sente: state.capturedPieces.sente.map(restorePiece),
+            gote: state.capturedPieces.gote.map(restorePiece)
+        };
+
+        setBoard(restoredBoard);
+        setCapturedPieces(restoredCapturedPieces);
+        setTimerState(state.timerState);
+        setMoveHistory(state.moveHistory);
+        setLastMove(state.lastMove);
+        setSelectedSquare(null);
+        setSelectedCapturedPiece(null);
+        setPromotionPrompt(null);
+        nextMoveId.current = state.ply + 1;
+        setGameSyncError('');
+
+        if (state.winnerSide && finishGameRef.current) {
+            const winner = state.winnerSide === mySide ? 'you' : 'opponent';
+            finishGameRef.current(winner, state.endReason);
+        }
+    }, [mySide]);
+
+    applyGameStateRef.current = applySynchronizedGameState;
+
     const recordMove = (player, pieceType, from, to) => {
         const moveNumber = nextMoveId.current++;
         const move = {
@@ -543,6 +636,7 @@ export function Play({ user, isActive = true }) {
         };
         setLastMove(move);
         setMoveHistory((previous) => [...previous, move]);
+        return move;
     };
 
     useEffect(() => {
@@ -568,9 +662,10 @@ export function Play({ user, isActive = true }) {
             return;
         }
 
-        const winner = timerState.activePlayer === 'sente' ? 'opponent' : 'you';
+        const winnerSide = getOpponent(timerState.activePlayer);
+        const winner = winnerSide === mySide ? 'you' : 'opponent';
         finishGame(winner, 'timeout');
-    }, [finishGame, timerState]);
+    }, [finishGame, mySide, timerState]);
 
     useEffect(() => {
         const moveHistoryList = moveHistoryRef.current;
@@ -606,7 +701,12 @@ export function Play({ user, isActive = true }) {
         if (
             gameFinishedRef.current ||
             promotionPrompt ||
-            player !== timerState.activePlayer
+            player !== timerState.activePlayer ||
+            (gameRoom && (
+                gameRoom.status !== 'active' ||
+                gameRoomConnection !== 'connected' ||
+                player !== mySide
+            ))
         ) {
             return;
         }
@@ -653,17 +753,28 @@ export function Play({ user, isActive = true }) {
             movingPiece.promote();
         }
 
-        recordMove(movingPiece.player, movingPiece.type, selectedSquare, { row, col });
+        const move = recordMove(movingPiece.player, movingPiece.type, selectedSquare, { row, col });
+        const nextMoveHistory = [...moveHistory, move];
         setBoard(newBoard);
         const nextPlayer = getOpponent(movingPiece.player);
-        setTimerState((previous) => ({
-            ...previous,
-            activePlayer: nextPlayer
-        }));
+        const nextTimerState = { ...timerState, activePlayer: nextPlayer };
+        setTimerState(nextTimerState);
         setSelectedSquare(null);
 
-        if (isCheckmate(newBoard, nextPlayer, nextCapturedPieces)) {
-            const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
+        const isMate = isCheckmate(newBoard, nextPlayer, nextCapturedPieces);
+        sendGameState({
+            ply: nextMoveHistory.length,
+            board: newBoard,
+            capturedPieces: nextCapturedPieces,
+            timerState: nextTimerState,
+            moveHistory: nextMoveHistory,
+            lastMove: move,
+            winnerSide: isMate ? movingPiece.player : null,
+            endReason: isMate ? 'checkmate' : null
+        });
+
+        if (isMate) {
+            const winner = movingPiece.player === mySide ? 'you' : 'opponent';
             finishGame(winner, 'checkmate');
         }
     };
@@ -679,7 +790,15 @@ export function Play({ user, isActive = true }) {
     };
 
     const handleSquareClick = (row, col) => {
-        if (gameFinishedRef.current || promotionPrompt) {
+        if (
+            gameFinishedRef.current ||
+            promotionPrompt ||
+            (gameRoom && (
+                gameRoom.status !== 'active' ||
+                gameRoomConnection !== 'connected' ||
+                timerState.activePlayer !== mySide
+            ))
+        ) {
             return;
         }
 
@@ -725,17 +844,27 @@ export function Play({ user, isActive = true }) {
                     selectedCapturedPiece.player
                 ].filter((piece) => piece.id !== selectedCapturedPiece.id)
             };
-            setBoard(newBoard);
-            recordMove(pieceToDrop.player, pieceToDrop.type, null, { row, col });
-            setCapturedPieces(nextCapturedPieces);
             const nextPlayer = getOpponent(pieceToDrop.player);
-            setTimerState((previous) => ({
-                ...previous,
-                activePlayer: nextPlayer
-            }));
+            const nextTimerState = { ...timerState, activePlayer: nextPlayer };
+            const move = recordMove(pieceToDrop.player, pieceToDrop.type, null, { row, col });
+            const nextMoveHistory = [...moveHistory, move];
+            setBoard(newBoard);
+            setCapturedPieces(nextCapturedPieces);
+            setTimerState(nextTimerState);
             setSelectedCapturedPiece(null);
-            if (isCheckmate(newBoard, nextPlayer, nextCapturedPieces)) {
-                const winner = pieceToDrop.player === 'sente' ? 'you' : 'opponent';
+            const isMate = isCheckmate(newBoard, nextPlayer, nextCapturedPieces);
+            sendGameState({
+                ply: nextMoveHistory.length,
+                board: newBoard,
+                capturedPieces: nextCapturedPieces,
+                timerState: nextTimerState,
+                moveHistory: nextMoveHistory,
+                lastMove: move,
+                winnerSide: isMate ? pieceToDrop.player : null,
+                endReason: isMate ? 'checkmate' : null
+            });
+            if (isMate) {
+                const winner = pieceToDrop.player === mySide ? 'you' : 'opponent';
                 finishGame(winner, 'checkmate');
             }
             return;
@@ -805,11 +934,11 @@ export function Play({ user, isActive = true }) {
 
                 <section id="player-info" className="play-area-sub-section">
                     <div id="player">
-                        <h3>Player</h3>
+                        <h3>{gameRoom ? `You (${mySide})` : 'Player'}</h3>
                     </div>
                     <span aria-hidden="true">|</span>
                     <div id="opponent">
-                        <h3>Opponent</h3>
+                        <h3>{gameRoom ? `Opponent (${opponentSide})` : 'Opponent'}</h3>
                     </div>
                 </section>
 
@@ -841,15 +970,19 @@ export function Play({ user, isActive = true }) {
                         <section id="opponent-captured" className="play-area-sub-section">
                             <h4>Opponent's Captured Pieces</h4>
                             <div className="captured-pieces">
-                                {capturedPieces.gote.map((piece) => (
+                                {capturedPieces[opponentSide].map((piece) => (
                                     <div className="shogi-board-piece" key={piece.id}>
                                         <button
                                             className={
                                                 selectedCapturedPiece?.id === piece.id ? 'selected' : ''
                                             }
-                                            disabled={timerState.activePlayer !== 'gote' || Boolean(gameResult)}
+                                            disabled={
+                                                Boolean(gameRoom) ||
+                                                timerState.activePlayer !== opponentSide ||
+                                                Boolean(gameResult)
+                                            }
                                             aria-label={`Select opponent's captured ${piece.type}`}
-                                            onClick={() => handleCapturedPieceClick('gote', piece)}
+                                            onClick={() => handleCapturedPieceClick(opponentSide, piece)}
                                         >
                                             <PieceText
                                                 type={piece.type}
@@ -862,7 +995,7 @@ export function Play({ user, isActive = true }) {
                         </section>
 
                         <section id="board-section" className="play-area-sub-section">
-                            <h3>Board - WebSocket to keep playing!</h3>
+                            <h3>Shogi Board</h3>
 
                             <div className="shogi-board-layout">
                                 <div className="shogi-file-labels">
@@ -900,7 +1033,7 @@ export function Play({ user, isActive = true }) {
                                                                 ].filter(Boolean).join(' ')}
                                                                 aria-label={
                                                                     kingIsChecked
-                                                                        ? cell.player === 'sente'
+                                                                        ? cell.player === mySide
                                                                             ? 'Your king is in check'
                                                                             : "Opponent's king is in check"
                                                                         : undefined
@@ -950,15 +1083,18 @@ export function Play({ user, isActive = true }) {
                         <section id="player-captured" className="play-area-sub-section">
                             <h4>Your Captured Pieces</h4>
                             <div className="captured-pieces">
-                                {capturedPieces.sente.map((piece) => (
+                                {capturedPieces[mySide].map((piece) => (
                                     <div className="shogi-board-piece" key={piece.id}>
                                         <button
                                             className={
                                                 selectedCapturedPiece?.id === piece.id ? 'selected' : ''
                                             }
-                                            disabled={timerState.activePlayer !== 'sente' || Boolean(gameResult)}
+                                            disabled={
+                                                timerState.activePlayer !== mySide ||
+                                                Boolean(gameResult)
+                                            }
                                             aria-label={`Select your captured ${piece.type}`}
-                                            onClick={() => handleCapturedPieceClick('sente', piece)}
+                                            onClick={() => handleCapturedPieceClick(mySide, piece)}
                                         >
                                             <PieceText
                                                 type={piece.type}
@@ -978,11 +1114,11 @@ export function Play({ user, isActive = true }) {
                     >
                         <section id="timer-section" className="play-area-sub-section">
                             <h3>Timer</h3>
-                            <p>Opponent: {formatTime(timerState.gote)}</p>
+                            <p>Opponent: {formatTime(timerState[opponentSide])}</p>
                             <p>
-                                Current Turn: {timerState.activePlayer === 'sente' ? 'You' : 'Opponent'}
+                                Current Turn: {timerState.activePlayer === mySide ? 'You' : 'Opponent'}
                             </p>
-                            <p>You: {formatTime(timerState.sente)}</p>
+                            <p>You: {formatTime(timerState[mySide])}</p>
                             <div id="last-move">
                                 <h3>Last Move</h3>
                                 <p>
@@ -1058,11 +1194,14 @@ export function Play({ user, isActive = true }) {
                                         {gameRoom.seats?.gote ? 'filled' : 'open'}
                                     </p>
                                     <p className="game-room-notice">
-                                        Room membership is connected; board moves are still local for now.
+                                        {gameRoom.status === 'active' && gameRoomConnection === 'connected'
+                                            ? 'Moves sync with your opponent in this room.'
+                                            : 'Waiting for both players to connect.'}
                                     </p>
                                 </div>
                             )}
                             {gameRoomError && <p role="alert">{gameRoomError}</p>}
+                            {gameSyncError && <p role="alert">{gameSyncError}</p>}
                             <div id="live-chat" ref={liveChatRef} aria-live="polite">
                                 {chatMessages.length === 0 ? (
                                     <p>
