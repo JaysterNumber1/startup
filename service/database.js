@@ -1,4 +1,4 @@
-const { MongoClient } = require('mongodb');
+const { MongoClient, ObjectId } = require('mongodb');
 const config = require('./dbConfig.json');
 
 const url = `mongodb+srv://${config.userName}:${config.password}@${config.hostname}`;
@@ -21,6 +21,10 @@ const gameRoomCollection = db.collection('gameRoom');
 
 function getUser(email) {
     return userCollection.findOne({ email: email });
+}
+
+function getUserById(id) {
+    return userCollection.findOne({ _id: new ObjectId(id) });
 }
 
 function getUserByToken(token) {
@@ -106,6 +110,7 @@ function getGameRoomForPlayer(gameId, playerId) {
 
 module.exports = {
     getUser,
+    getUserById,
     getUserByToken,
     addUser,
     deleteUser,

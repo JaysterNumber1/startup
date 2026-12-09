@@ -584,11 +584,14 @@ export function Play({ user, isActive = true }) {
 
         if (userEmail) {
             setIsSavingHistory(true);
-            saveGameHistory({ opponent: 'Opponent', winner })
+            const gameHistory = gameRoom?.gameId
+                ? { gameId: gameRoom.gameId, winner }
+                : { opponent: 'Opponent', winner };
+            saveGameHistory(gameHistory)
                 .catch((error) => setHistoryError(error.message))
                 .finally(() => setIsSavingHistory(false));
         }
-    }, [userEmail]);
+    }, [gameRoom?.gameId, userEmail]);
 
     finishGameRef.current = finishGame;
 

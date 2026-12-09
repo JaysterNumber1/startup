@@ -8,6 +8,7 @@ const path = require('node:path');
 const { attachWebSocketServer } = require('./websocket');
 const {
     getUser,
+    getUserById,
     getUserByToken,
     addUser,
     deleteUser,
@@ -128,20 +129,48 @@ apiRouter.patch('/account/password', verifyAuth, async (req, res) => {
 });
 
 apiRouter.post('/games/history', verifyAuth, async (req, res) => {
-    const { opponent, winner } = req.body ?? {};
+    const { gameId, opponent, winner } = req.body ?? {};
     if (
-        typeof opponent !== 'string'
-        || !opponent.trim()
-        || opponent.trim().length > 100
-        || !['you', 'opponent'].includes(winner)
+        !['you', 'opponent'].includes(winner)
     ) {
-        return res.status(400).send({ msg: 'A valid opponent and winner are required' });
+        return res.status(400).send({ msg: 'A valid winner is required' });
+    }
+
+    let opponentEmail;
+    if (gameId !== undefined) {
+        if (typeof gameId !== 'string' || !gameId.trim()) {
+            return res.status(400).send({ msg: 'A valid game room is required' });
+        }
+
+        const playerId = req.user._id.toString();
+        const gameRoom = await getGameRoomForPlayer(gameId.trim(), playerId);
+        if (!gameRoom || !gameRoom.players.sente || !gameRoom.players.gote) {
+            return res.status(404).send({ msg: 'Game room not found' });
+        }
+
+        const opponentId = gameRoom.players.sente === playerId
+            ? gameRoom.players.gote
+            : gameRoom.players.sente;
+        const opponentUser = await getUserById(opponentId);
+        if (!opponentUser) {
+            return res.status(404).send({ msg: 'Opponent not found' });
+        }
+        opponentEmail = opponentUser.email;
+    } else {
+        if (
+            typeof opponent !== 'string'
+            || !opponent.trim()
+            || opponent.trim().length > 100
+        ) {
+            return res.status(400).send({ msg: 'A valid opponent is required' });
+        }
+        opponentEmail = opponent.trim();
     }
 
     const game = {
         email: req.user.email,
-        opponent: opponent.trim(),
-        winner: winner === 'you' ? req.user.email : opponent.trim(),
+        opponent: opponentEmail,
+        winner: winner === 'you' ? req.user.email : opponentEmail,
         playedAt: new Date(),
     };
     const result = await addGameHistory(game);
