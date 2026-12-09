@@ -186,9 +186,9 @@ For this deliverable I did the following. I checked the box `[x]` and added a de
 
 For this deliverable I did the following. I checked the box `[x]` and added a description for things I completed.
 
-- [ ] I completed the prerequisites for this deliverable (Simon deployed, GitHub link, Git commits)
-- [ ] **Backend listens for WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **Frontend makes WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **Data sent over WebSocket connection** - I did not complete this part of the deliverable.
-- [ ] **WebSocket data displayed** - I did not complete this part of the deliverable.
-- [ ] **Application is fully functional** - I did not complete this part of the deliverable.
+- [x] I completed the prerequisites for this deliverable (Simon deployed, GitHub link, Git commits)
+- [x] **Backend listens for WebSocket connection** - I did complete this part of the deliverable, the backend tries to listen for game invites + synching game chat
+- [x] **Frontend makes WebSocket connection** - I did complete this part, the front end connects to the backend, allowing websocket functionality.
+- [x] **Data sent over WebSocket connection** - I did complete this part, the data sent by one connection is received by another, and vice versa
+- [x] **WebSocket data displayed** - I did complete this part, received data updates the client, either via game chat or by the game bstate itself.
+- [x] **Application is fully functional** - I did complete this part, it is entirely possible to learn about shogi rules and play shoi with your friends via this webite. It stores your past few games in a history, telling who you played, who won, and when it was done. 
