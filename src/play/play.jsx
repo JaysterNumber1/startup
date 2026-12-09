@@ -404,6 +404,7 @@ export function Play({ user, isActive = true }) {
     };
     const mySide = gameRoom?.role ?? 'sente';
     const opponentSide = getOpponent(mySide);
+    const hasGameStarted = moveHistory.length > 0;
     const boardRows = board.map((_, rowIndex) => rowIndex);
     const boardColumns = board[0].map((_, colIndex) => colIndex);
     const visualRows = mySide === 'gote' ? [...boardRows].reverse() : boardRows;
@@ -647,6 +648,10 @@ export function Play({ user, isActive = true }) {
     };
 
     useEffect(() => {
+        if (!hasGameStarted) {
+            return undefined;
+        }
+
         const intervalId = window.setInterval(() => {
             setTimerState((previous) => {
                 const activeTime = previous[previous.activePlayer];
@@ -662,17 +667,21 @@ export function Play({ user, isActive = true }) {
         }, 1000);
 
         return () => window.clearInterval(intervalId);
-    }, []);
+    }, [hasGameStarted]);
 
     useEffect(() => {
-        if (gameFinishedRef.current || timerState[timerState.activePlayer] > 0) {
+        if (
+            !hasGameStarted ||
+            gameFinishedRef.current ||
+            timerState[timerState.activePlayer] > 0
+        ) {
             return;
         }
 
         const winnerSide = getOpponent(timerState.activePlayer);
         const winner = winnerSide === mySide ? 'you' : 'opponent';
         finishGame(winner, 'timeout');
-    }, [finishGame, mySide, timerState]);
+    }, [finishGame, hasGameStarted, mySide, timerState]);
 
     useEffect(() => {
         const moveHistoryList = moveHistoryRef.current;
