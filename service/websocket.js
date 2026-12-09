@@ -72,10 +72,15 @@ function attachWebSocketServer(server) {
             webSocket.close(1008, 'You are not a member of this game room');
             return;
         }
+        if (webSocket.readyState !== WebSocket.OPEN) {
+            return;
+        }
 
         const role = gameRoom.players.sente === playerId ? 'sente' : 'gote';
         webSocket.gameId = gameId;
         webSocket.role = role;
+        webSocket.playerId = playerId;
+        webSocket.authToken = token;
         gameRoomSnapshots.set(gameId, gameRoom);
 
         if (!gameSockets.has(gameId)) {
@@ -83,8 +88,14 @@ function attachWebSocketServer(server) {
         }
         gameSockets.get(gameId).add(webSocket);
 
-        sendRoomUpdate(gameRoom);
-        webSocket.on('message', (data) => handleMessage(webSocket, data));
+        webSocket.on('message', (data) => {
+            void handleMessage(webSocket, data).catch((error) => {
+                console.error('Unable to process game chat message:', error);
+                if (webSocket.readyState === WebSocket.OPEN) {
+                    webSocket.close(1011, 'Unable to process chat message');
+                }
+            });
+        });
         webSocket.on('close', () => {
             const sockets = gameSockets.get(gameId);
             if (!sockets) {
@@ -100,9 +111,16 @@ function attachWebSocketServer(server) {
 
             sendRoomUpdate(gameRoomSnapshots.get(gameId) ?? gameRoom);
         });
+        sendRoomUpdate(gameRoom);
     }
 
-    function handleMessage(webSocket, data) {
+    async function handleMessage(webSocket, data) {
+        const user = await getUserByToken(webSocket.authToken);
+        if (!user || user._id.toString() !== webSocket.playerId) {
+            webSocket.close(1008, 'Authentication expired');
+            return;
+        }
+
         let message;
         try {
             message = JSON.parse(data.toString());
