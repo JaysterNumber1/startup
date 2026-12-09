@@ -29,24 +29,32 @@ export function Home({ user, onUserChange, authLoading, authError }) {
 
             {authError && <p role="alert">{authError}</p>}
 
-            <section>
-                <h2>Learn to Play</h2>
-                <p>
-                    New to shogi? Learn how the pieces move, how capturing works,
-                    and how to win the game.
-                </p>
-                <NavLink to="/rules">Learn the Rules</NavLink>
-            </section>
+            <div className="home-learning-grid">
+                <section className="home-learning-card">
+                    <h2>Learn to Play</h2>
+                    <p>
+                        New to shogi? Learn how the pieces move, how capturing works,
+                        and how to win the game.
+                    </p>
+                    <NavLink className="home-learning-link" to="/rules">
+                        <span>Learn the Rules</span>
+                        <span aria-hidden="true">→</span>
+                    </NavLink>
+                </section>
 
-            <section>
-                <h2>What is Shogi?</h2>
-                <p>
-                    Shogi is a traditional Japanese strategy board game often
-                    described as Japanese chess. Learn more about its origins
-                    and history.
-                </p>
-                <NavLink to="/history">Learn About Shogi's History</NavLink>
-            </section>
+                <section className="home-learning-card">
+                    <h2>What is Shogi?</h2>
+                    <p>
+                        Shogi is a traditional Japanese strategy board game often
+                        described as Japanese chess. Learn more about its origins
+                        and history.
+                    </p>
+                    <NavLink className="home-learning-link" to="/history">
+                        <span>Learn About Shogi&apos;s History</span>
+                        <span aria-hidden="true">→</span>
+                    </NavLink>
+                </section>
+            </div>
 
         </main>
     );

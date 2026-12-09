@@ -60,6 +60,13 @@ export function deleteAccount() {
     return requestAuth('/api/account', { method: 'DELETE' });
 }
 
+export function changePassword(currentPassword, newPassword) {
+    return requestAuth('/api/account/password', {
+        method: 'PATCH',
+        body: JSON.stringify({ currentPassword, newPassword }),
+    });
+}
+
 export function updateGamePieceStyle(gamePieceStyle) {
     return requestAuth('/api/account/preferences', {
         method: 'PATCH',

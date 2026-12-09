@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { deleteAccount, getRecentGames, updateGamePieceStyle } from '../auth';
+import {
+    changePassword,
+    deleteAccount,
+    getRecentGames,
+    updateGamePieceStyle
+} from '../auth';
 
 const defaultGamePieceStyle = 'japanese-kanji';
 
@@ -17,6 +22,13 @@ export function Account({ user, onUserChange, authLoading }) {
     const [gamesError, setGamesError] = useState('');
     const [deleteError, setDeleteError] = useState('');
     const [isDeleting, setIsDeleting] = useState(false);
+    const [isPasswordFormOpen, setIsPasswordFormOpen] = useState(false);
+    const [currentPassword, setCurrentPassword] = useState('');
+    const [newPassword, setNewPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [passwordError, setPasswordError] = useState('');
+    const [passwordSuccess, setPasswordSuccess] = useState('');
+    const [isChangingPassword, setIsChangingPassword] = useState(false);
 
     useEffect(() => {
         let isMounted = true;
@@ -130,6 +142,39 @@ export function Account({ user, onUserChange, authLoading }) {
         }
     }
 
+    function handlePasswordFormToggle() {
+        setIsPasswordFormOpen((isOpen) => !isOpen);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordError('');
+        setPasswordSuccess('');
+    }
+
+    async function handlePasswordChange(event) {
+        event.preventDefault();
+        setPasswordError('');
+        setPasswordSuccess('');
+
+        if (newPassword !== confirmPassword) {
+            setPasswordError('New passwords do not match.');
+            return;
+        }
+
+        setIsChangingPassword(true);
+        try {
+            await changePassword(currentPassword, newPassword);
+            setCurrentPassword('');
+            setNewPassword('');
+            setConfirmPassword('');
+            setPasswordSuccess('Your password has been updated.');
+        } catch (error) {
+            setPasswordError(error.message);
+        } finally {
+            setIsChangingPassword(false);
+        }
+    }
+
     return (
         <main className="container py-5">
             <section id="account-info">
@@ -141,7 +186,17 @@ export function Account({ user, onUserChange, authLoading }) {
                         ? 'Loading account...'
                         : `Email: ${user?.email ?? 'Not signed in'}`}
                 </h3>
-                <button id="pass-change">Change Password?</button>
+                {!authLoading && user && (
+                    <button
+                        type="button"
+                        className="account-password-toggle"
+                        aria-expanded={isPasswordFormOpen}
+                        aria-controls="password-change-form"
+                        onClick={handlePasswordFormToggle}
+                    >
+                        {isPasswordFormOpen ? 'Cancel password change' : 'Change password'}
+                    </button>
+                )}
                 {!authLoading && user && (
                     <div className="mt-3">
                         <button
@@ -155,6 +210,69 @@ export function Account({ user, onUserChange, authLoading }) {
                     </div>
                 )}
             </section>
+
+            {!authLoading && user && isPasswordFormOpen && (
+                <section
+                    id="password-change-form"
+                    className="home-login-card account-password-card"
+                >
+                    <div className="home-login-header">
+                        <h2>Change Password</h2>
+                        <p>Verify your current password before choosing a new one.</p>
+                    </div>
+                    <form className="login-form" onSubmit={handlePasswordChange}>
+                        <div className="login-form-field">
+                            <label htmlFor="current-password">Current password</label>
+                            <input
+                                type="password"
+                                id="current-password"
+                                name="current-password"
+                                autoComplete="current-password"
+                                required
+                                value={currentPassword}
+                                onChange={(event) => setCurrentPassword(event.target.value)}
+                            />
+                        </div>
+                        <div className="login-form-field">
+                            <label htmlFor="new-password">New password</label>
+                            <input
+                                type="password"
+                                id="new-password"
+                                name="new-password"
+                                autoComplete="new-password"
+                                required
+                                value={newPassword}
+                                onChange={(event) => setNewPassword(event.target.value)}
+                            />
+                        </div>
+                        <div className="login-form-field">
+                            <label htmlFor="confirm-password">Confirm new password</label>
+                            <input
+                                type="password"
+                                id="confirm-password"
+                                name="confirm-password"
+                                autoComplete="new-password"
+                                required
+                                value={confirmPassword}
+                                onChange={(event) => setConfirmPassword(event.target.value)}
+                            />
+                        </div>
+                        {passwordError && (
+                            <p className="login-error" role="alert">{passwordError}</p>
+                        )}
+                        {passwordSuccess && (
+                            <p className="password-success" role="status">{passwordSuccess}</p>
+                        )}
+                        <button
+                            className="login-submit-button"
+                            type="submit"
+                            disabled={isChangingPassword}
+                        >
+                            {isChangingPassword ? 'Updating password...' : 'Update password'}
+                        </button>
+                    </form>
+                </section>
+            )}
 
             <section id="customize-cosmetic">
                 <h3>Customize Game</h3>

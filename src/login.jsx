@@ -28,11 +28,14 @@ export function Login({ onLogin }) {
     }
 
     return (
-        <section>
-            <h2>{isCreatingAccount ? 'Create Account' : 'Log In'}</h2>
-            <form onSubmit={handleSubmit}>
-                <div>
-                    <label htmlFor="email">Email:</label>
+        <section className="home-login-card">
+            <div className="home-login-header">
+                <h2>{isCreatingAccount ? 'Create Account' : 'Log In'}</h2>
+                <p>Sign in to save your game history.</p>
+            </div>
+            <form className="login-form" onSubmit={handleSubmit}>
+                <div className="login-form-field">
+                    <label htmlFor="email">Email</label>
                     <input
                         type="email"
                         id="email"
@@ -45,8 +48,8 @@ export function Login({ onLogin }) {
                     />
                 </div>
 
-                <div>
-                    <label htmlFor="password">Password:</label>
+                <div className="login-form-field">
+                    <label htmlFor="password">Password</label>
                     <input
                         type="password"
                         id="password"
@@ -59,26 +62,33 @@ export function Login({ onLogin }) {
                     />
                 </div>
 
-                {error && <p role="alert">{error}</p>}
+                {error && <p className="login-error" role="alert">{error}</p>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? 'Please wait...'
-                        : isCreatingAccount
-                            ? 'Create Account'
-                            : 'Log In'}
-                </Button>
-                <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                        setIsCreatingAccount((creating) => !creating);
-                        setError('');
-                    }}
-                    disabled={isSubmitting}
-                >
-                    {isCreatingAccount ? 'Already have an account? Log in' : 'Create an account'}
-                </Button>
+                <div className="login-actions">
+                    <Button
+                        className="login-submit-button"
+                        type="submit"
+                        disabled={isSubmitting}
+                    >
+                        {isSubmitting
+                            ? 'Please wait...'
+                            : isCreatingAccount
+                                ? 'Create Account'
+                                : 'Log In'}
+                    </Button>
+                    <Button
+                        className="login-mode-toggle"
+                        type="button"
+                        variant="link"
+                        onClick={() => {
+                            setIsCreatingAccount((creating) => !creating);
+                            setError('');
+                        }}
+                        disabled={isSubmitting}
+                    >
+                        {isCreatingAccount ? 'Already have an account? Log in' : 'Create an account'}
+                    </Button>
+                </div>
             </form>
         </section>
     );

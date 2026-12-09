@@ -96,6 +96,29 @@ apiRouter.patch('/account/preferences', verifyAuth, async (req, res) => {
     return res.send({ gamePieceStyle });
 });
 
+apiRouter.patch('/account/password', verifyAuth, async (req, res) => {
+    const { currentPassword, newPassword } = req.body ?? {};
+    if (
+        typeof currentPassword !== 'string'
+        || !currentPassword
+        || typeof newPassword !== 'string'
+        || !newPassword
+    ) {
+        return res.status(400).send({ msg: 'Current and new passwords are required' });
+    }
+
+    if (!(await bcrypt.compare(currentPassword, req.user.password))) {
+        return res.status(400).send({ msg: 'Current password is incorrect' });
+    }
+
+    const updatedUser = {
+        ...req.user,
+        password: await bcrypt.hash(newPassword, 10),
+    };
+    await setAuthCookie(res, updatedUser);
+    return res.send({ msg: 'Password updated' });
+});
+
 apiRouter.post('/games/history', verifyAuth, async (req, res) => {
     const { opponent, winner } = req.body ?? {};
     if (
