@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './app.css';
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { Home } from './home/home';
 import { Account } from './account/account';
 import { Play } from './play/play';
@@ -50,9 +50,9 @@ export default function App() {
                 <header className="navbar navbar-expand-lg">
                     <div className="container-fluid">
 
-                        <a className="navbar-brand" href="index.html">
+                        <NavLink className="navbar-brand" to="/">
                             <h1 id="navbar-brand-text">Shogi Showdown</h1>
-                        </a>
+                        </NavLink>
 
                         <button
                             className="navbar-toggler"
@@ -96,6 +96,8 @@ export default function App() {
                     </div>
                 </header>
 
+                <PersistentPlay user={user} />
+
                 <Routes>
                     <Route
                         path='/'
@@ -119,7 +121,7 @@ export default function App() {
                             />
                         }
                     />
-                    <Route path='/play' element={<Play user={user} />} />
+                    <Route path='/play' element={null} />
                     <Route path='/rules' element={<Rules user={user} />} />
                     <Route path='/history' element={<History />} />
                     <Route path='*' element={<NotFound />} />
@@ -139,6 +141,24 @@ export default function App() {
         </BrowserRouter>
 
     );
+}
+
+function PersistentPlay({ user }) {
+    const location = useLocation();
+    const isActive = location.pathname === '/play';
+    const [hasVisitedPlay, setHasVisitedPlay] = useState(isActive);
+
+    useEffect(() => {
+        if (isActive) {
+            setHasVisitedPlay(true);
+        }
+    }, [isActive]);
+
+    if (!hasVisitedPlay) {
+        return null;
+    }
+
+    return <Play user={user} isActive={isActive} />;
 }
 
 function NotFound() {

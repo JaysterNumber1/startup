@@ -78,6 +78,10 @@ h2 {
     gap: 0;
 }
 
+#play-page[hidden] {
+    display: none;
+}
+
 main {
     width: min(90%, 1100px);
     margin: 3rem auto;

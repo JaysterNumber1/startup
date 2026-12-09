@@ -345,7 +345,7 @@ const formatTime = (seconds) => {
     return `${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
 };
 
-export function Play({ user }) {
+export function Play({ user, isActive = true }) {
     const [board, setBoard] = useState(createInitialBoard);
     const [selectedSquare, setSelectedSquare] = useState(null);
     const [gameResult, setGameResult] = useState(null);
@@ -671,7 +671,7 @@ export function Play({ user }) {
     };
 
     return (
-        <main id="play-page" className="container">
+        <main id="play-page" className="container" hidden={!isActive}>
             <section id="play-area">
                 {gameResult && (isSavingHistory || !user?.email || historyError) && (
                     <p role="status">
