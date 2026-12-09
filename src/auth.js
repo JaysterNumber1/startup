@@ -84,3 +84,14 @@ export function saveGameHistory(game) {
         body: JSON.stringify(game),
     });
 }
+
+export function createGameRoom() {
+    return requestAuth('/api/games/rooms', { method: 'POST' });
+}
+
+export function joinGameRoom(inviteCode) {
+    return requestAuth('/api/games/rooms/join', {
+        method: 'POST',
+        body: JSON.stringify({ inviteCode }),
+    });
+}

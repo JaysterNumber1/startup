@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import '/src/app.css';
 import { Piece } from './Piece';
 import { PieceText } from './PieceText';
-import { saveGameHistory } from '../auth';
+import { createGameRoom, joinGameRoom, saveGameHistory } from '../auth';
 
 const createInitialBoard = () => [
     // Row 0: Gote back row
@@ -368,6 +368,16 @@ export function Play({ user, isActive = true }) {
     const [capturedPieces, setCapturedPieces] = useState({ sente: [], gote: [] });
     const [selectedCapturedPiece, setSelectedCapturedPiece] = useState(null);
     const [promotionPrompt, setPromotionPrompt] = useState(null);
+    const [gameRoom, setGameRoom] = useState(null);
+    const [inviteCodeInput, setInviteCodeInput] = useState('');
+    const [gameRoomError, setGameRoomError] = useState('');
+    const [gameRoomConnection, setGameRoomConnection] = useState('disconnected');
+    const [isGameRoomRequestPending, setIsGameRoomRequestPending] = useState(false);
+    const [chatMessages, setChatMessages] = useState([]);
+    const [chatDraft, setChatDraft] = useState('');
+    const [chatError, setChatError] = useState('');
+    const gameRoomSocketRef = useRef(null);
+    const liveChatRef = useRef(null);
     const nextMoveId = useRef(1);
     const selectedBoardPiece = selectedSquare
         ? board[selectedSquare.row]?.[selectedSquare.col]
@@ -386,6 +396,118 @@ export function Play({ user, isActive = true }) {
         sente: isKingInCheck(board, 'sente'),
         gote: isKingInCheck(board, 'gote')
     };
+
+    useEffect(() => () => {
+        gameRoomSocketRef.current?.close();
+    }, []);
+
+    useEffect(() => {
+        if (liveChatRef.current) {
+            liveChatRef.current.scrollTop = liveChatRef.current.scrollHeight;
+        }
+    }, [chatMessages]);
+
+    const connectToGameRoom = useCallback((room) => {
+        gameRoomSocketRef.current?.close();
+        setGameRoom(room);
+        setGameRoomError('');
+        setGameRoomConnection('connecting');
+        setChatMessages([]);
+        setChatDraft('');
+        setChatError('');
+
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const socket = new WebSocket(
+            `${protocol}//${window.location.host}/ws?gameId=${encodeURIComponent(room.gameId)}`
+        );
+        gameRoomSocketRef.current = socket;
+
+        socket.onmessage = (event) => {
+            let message;
+            try {
+                message = JSON.parse(event.data);
+            } catch {
+                setGameRoomError('Received an invalid game room update.');
+                return;
+            }
+
+            if (message.type === 'game:room' && message.gameId === room.gameId) {
+                setGameRoomConnection('connected');
+                setGameRoom((currentRoom) => currentRoom
+                    ? {
+                        ...currentRoom,
+                        status: message.status,
+                        role: message.role,
+                        seats: message.seats
+                    }
+                    : currentRoom);
+            } else if (message.type === 'chat:message' && message.message?.id) {
+                setChatMessages((previous) => [...previous, message.message].slice(-100));
+            } else if (message.type === 'chat:error') {
+                setChatError(message.message);
+            }
+        };
+        socket.onerror = () => {
+            setGameRoomError('Unable to connect to the game room.');
+        };
+        socket.onclose = (event) => {
+            if (gameRoomSocketRef.current === socket) {
+                setGameRoomConnection('disconnected');
+                if (event.code === 1008) {
+                    setGameRoomError('You are not authorized to join this game room.');
+                }
+            }
+        };
+    }, []);
+
+    async function handleCreateGameRoom() {
+        setIsGameRoomRequestPending(true);
+        setGameRoomError('');
+        try {
+            const room = await createGameRoom();
+            connectToGameRoom(room);
+        } catch (error) {
+            setGameRoomError(error.message);
+        } finally {
+            setIsGameRoomRequestPending(false);
+        }
+    }
+
+    async function handleJoinGameRoom(event) {
+        event.preventDefault();
+        setIsGameRoomRequestPending(true);
+        setGameRoomError('');
+        try {
+            const room = await joinGameRoom(inviteCodeInput);
+            connectToGameRoom(room);
+        } catch (error) {
+            setGameRoomError(error.message);
+        } finally {
+            setIsGameRoomRequestPending(false);
+        }
+    }
+
+    function handleChatSubmit(event) {
+        event.preventDefault();
+        const text = chatDraft.trim();
+        const socket = gameRoomSocketRef.current;
+        if (!text || text.length > 500) {
+            setChatError('Enter a message between 1 and 500 characters.');
+            return;
+        }
+        if (!socket || socket.readyState !== WebSocket.OPEN) {
+            setChatError('Connect to the game room before sending a message.');
+            return;
+        }
+
+        try {
+            socket.send(JSON.stringify({ type: 'chat:send', text }));
+            setChatDraft('');
+            setChatError('');
+        } catch (error) {
+            setChatError(`Unable to send message: ${error.message}`);
+        }
+    }
 
     const userEmail = user?.email;
     const finishGame = useCallback((winner, reason) => {
@@ -876,10 +998,130 @@ export function Play({ user, isActive = true }) {
                             </div>
                         </section>
                         <section id="game-chat" className="play-area-sub-section">
-                            <h3>Game Chat - One of the WebSocket uses!</h3>
-                            <div id="live-chat" aria-live="polite">
-                                <p>No messages yet.</p>
+                            <h3>Game Room</h3>
+                            {!gameRoom ? (
+                                <>
+                                    <p>Create a room and share its invite code, or join another player’s room.</p>
+                                    <div className="game-room-controls">
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary"
+                                            onClick={handleCreateGameRoom}
+                                            disabled={!user || isGameRoomRequestPending}
+                                        >
+                                            {isGameRoomRequestPending ? 'Please wait...' : 'Create game room'}
+                                        </button>
+                                        <form onSubmit={handleJoinGameRoom}>
+                                            <label htmlFor="game-room-invite-code">Invite code</label>
+                                            <div className="game-room-join-controls">
+                                                <input
+                                                    id="game-room-invite-code"
+                                                    type="text"
+                                                    value={inviteCodeInput}
+                                                    onChange={(event) => setInviteCodeInput(
+                                                        event.target.value.toUpperCase()
+                                                    )}
+                                                    maxLength={12}
+                                                    pattern="[A-Fa-f0-9]{12}"
+                                                    autoComplete="off"
+                                                    required
+                                                    disabled={!user || isGameRoomRequestPending}
+                                                />
+                                                <button
+                                                    type="submit"
+                                                    className="btn btn-secondary"
+                                                    disabled={!user || isGameRoomRequestPending}
+                                                >
+                                                    Join
+                                                </button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                    {!user && <p>Sign in to create or join a game room.</p>}
+                                </>
+                            ) : (
+                                <div className="game-room-status" aria-live="polite">
+                                    <p>
+                                        Invite code:{' '}
+                                        <strong className="game-room-invite-code">
+                                            {gameRoom.inviteCode}
+                                        </strong>
+                                    </p>
+                                    <p>
+                                        Room: {gameRoom.status === 'active'
+                                            ? 'Both players have joined.'
+                                            : 'Waiting for an opponent.'}
+                                    </p>
+                                    <p>Connection: {gameRoomConnection}</p>
+                                    <p>
+                                        Seats: Sente {gameRoom.seats?.sente ? 'filled' : 'open'} · Gote{' '}
+                                        {gameRoom.seats?.gote ? 'filled' : 'open'}
+                                    </p>
+                                    <p className="game-room-notice">
+                                        Room membership is connected; board moves are still local for now.
+                                    </p>
+                                </div>
+                            )}
+                            {gameRoomError && <p role="alert">{gameRoomError}</p>}
+                            <div id="live-chat" ref={liveChatRef} aria-live="polite">
+                                {chatMessages.length === 0 ? (
+                                    <p>
+                                        {gameRoom?.status === 'active'
+                                            ? 'No messages yet.'
+                                            : 'Chat is available after both players join.'}
+                                    </p>
+                                ) : (
+                                    chatMessages.map((message) => (
+                                        <p className="game-chat-message" key={message.id}>
+                                            <strong>
+                                                {message.senderRole === gameRoom?.role
+                                                    ? 'You'
+                                                    : message.senderRole === 'sente'
+                                                      ? 'Sente'
+                                                      : 'Gote'}
+                                                :
+                                            </strong>{' '}
+                                            {message.text}
+                                            <time dateTime={message.sentAt}>
+                                                {new Date(message.sentAt).toLocaleTimeString()}
+                                            </time>
+                                        </p>
+                                    ))
+                                )}
                             </div>
+                            <form className="game-chat-form" onSubmit={handleChatSubmit}>
+                                <label className="visually-hidden" htmlFor="game-chat-input">
+                                    Chat message
+                                </label>
+                                <input
+                                    id="game-chat-input"
+                                    type="text"
+                                    maxLength={500}
+                                    value={chatDraft}
+                                    onChange={(event) => {
+                                        setChatDraft(event.target.value);
+                                        setChatError('');
+                                    }}
+                                    placeholder="Write a message..."
+                                    disabled={
+                                        !gameRoom ||
+                                        gameRoom.status !== 'active' ||
+                                        gameRoomConnection !== 'connected'
+                                    }
+                                />
+                                <button
+                                    className="btn btn-primary"
+                                    type="submit"
+                                    disabled={
+                                        !gameRoom ||
+                                        gameRoom.status !== 'active' ||
+                                        gameRoomConnection !== 'connected'
+                                    }
+                                >
+                                    Send
+                                </button>
+                            </form>
+                            {chatError && <p role="alert">{chatError}</p>}
                         </section>
                     </div>
                 </div>

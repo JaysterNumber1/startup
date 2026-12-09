@@ -2,7 +2,10 @@ const express = require('express');
 const cookieParser = require('cookie-parser');
 const bcrypt = require('bcryptjs');
 const uuid = require('uuid');
+const { randomBytes } = require('node:crypto');
+const { createServer } = require('node:http');
 const path = require('node:path');
+const { attachWebSocketServer } = require('./websocket');
 const {
     getUser,
     getUserByToken,
@@ -12,13 +15,18 @@ const {
     updateUserRemoveAuth,
     addGameHistory,
     getRecentGames,
+    createGameRoom,
+    joinGameRoom,
 } = require('./database');
 
 const app = express();
+const server = createServer(app);
 const apiRouter = express.Router();
 const authCookieName = 'token';
 const defaultGamePieceStyle = 'japanese-kanji';
 const gamePieceStyles = new Set(['cartoony', 'english-names', defaultGamePieceStyle]);
+const { broadcastGameRoom } = attachWebSocketServer(server);
+app.locals.broadcastGameRoom = broadcastGameRoom;
 
 app.use(express.json());
 app.use(cookieParser());
@@ -144,6 +152,57 @@ apiRouter.get('/games/history', verifyAuth, async (req, res) => {
     res.send(await getRecentGames(req.user.email));
 });
 
+apiRouter.post('/games/rooms', verifyAuth, async (req, res) => {
+    const gameRoom = {
+        gameId: uuid.v4(),
+        inviteCode: randomBytes(6).toString('hex').toUpperCase(),
+        status: 'waiting',
+        players: {
+            sente: req.user._id.toString(),
+            gote: null
+        },
+        createdAt: new Date()
+    };
+
+    await createGameRoom(gameRoom);
+    return res.status(201).send({
+        gameId: gameRoom.gameId,
+        inviteCode: gameRoom.inviteCode,
+        status: gameRoom.status,
+        role: 'sente',
+        seats: { sente: true, gote: false }
+    });
+});
+
+apiRouter.post('/games/rooms/join', verifyAuth, async (req, res) => {
+    const inviteCode = typeof req.body?.inviteCode === 'string'
+        ? req.body.inviteCode.trim().toUpperCase()
+        : '';
+    if (!/^[A-F0-9]{12}$/.test(inviteCode)) {
+        return res.status(400).send({ msg: 'Enter a valid 12-character invite code' });
+    }
+
+    const result = await joinGameRoom(inviteCode, req.user._id.toString());
+    if (result.error === 'not-found') {
+        return res.status(404).send({ msg: 'Game room not found' });
+    }
+    if (result.error === 'self-join') {
+        return res.status(409).send({ msg: 'You cannot join your own game room' });
+    }
+    if (result.error === 'unavailable') {
+        return res.status(409).send({ msg: 'This game room is no longer available' });
+    }
+
+    broadcastGameRoom(result.gameRoom);
+    return res.send({
+        gameId: result.gameRoom.gameId,
+        inviteCode: result.gameRoom.inviteCode,
+        status: result.gameRoom.status,
+        role: 'gote',
+        seats: { sente: true, gote: true }
+    });
+});
+
 apiRouter.get('/quote', async (_req, res) => {
     const response = await fetch('https://api.animechan.io/v1/quotes/random');
 
@@ -222,7 +281,7 @@ function getGamePieceStyle(user) {
         : defaultGamePieceStyle;
 }
 
-const port = process.argv.length > 2 ? process.argv[2] : 4000;
-app.listen(port, () => {
-    console.log(`Listening on port ${port}`);
+const port = process.argv[2] || 4000;
+server.listen(port, () => {
+    console.log(`Listening on ${port}`);
 });

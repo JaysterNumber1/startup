@@ -6,6 +6,7 @@ const client = new MongoClient(url);
 const db = client.db('startup');
 const userCollection = db.collection('user');
 const gameCollection = db.collection('game');
+const gameRoomCollection = db.collection('gameRoom');
 
 // This will asynchronously test the connection and exit the process if it fails
 (async function testConnection() {
@@ -55,6 +56,54 @@ async function getRecentGames(email) {
         .toArray();
 }
 
+async function createGameRoom(gameRoom) {
+    await gameRoomCollection.insertOne(gameRoom);
+    return gameRoom;
+}
+
+async function joinGameRoom(inviteCode, playerId) {
+    const existingRoom = await gameRoomCollection.findOne({ inviteCode });
+    if (!existingRoom) {
+        return { error: 'not-found' };
+    }
+
+    if (existingRoom.players.sente === playerId) {
+        return { error: 'self-join' };
+    }
+
+    const result = await gameRoomCollection.updateOne(
+        {
+            _id: existingRoom._id,
+            status: 'waiting',
+            'players.gote': null
+        },
+        {
+            $set: {
+                'players.gote': playerId,
+                status: 'active',
+                startedAt: new Date()
+            }
+        }
+    );
+
+    if (result.modifiedCount !== 1) {
+        return { error: 'unavailable' };
+    }
+
+    return { gameRoom: await gameRoomCollection.findOne({ _id: existingRoom._id }) };
+}
+
+function getGameRoomForPlayer(gameId, playerId) {
+    return gameRoomCollection.findOne({
+        gameId,
+        status: { $in: ['waiting', 'active'] },
+        $or: [
+            { 'players.sente': playerId },
+            { 'players.gote': playerId }
+        ]
+    });
+}
+
 module.exports = {
     getUser,
     getUserByToken,
@@ -64,4 +113,7 @@ module.exports = {
     updateUserRemoveAuth,
     addGameHistory,
     getRecentGames,
+    createGameRoom,
+    joinGameRoom,
+    getGameRoomForPlayer,
 };

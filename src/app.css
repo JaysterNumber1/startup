@@ -170,6 +170,7 @@ section {
     border-color: var(--brown);
     border-radius: 8px;
     background-color: var(--brown);
+    color: var(--cream);
     font-weight: 700;
 }
 
@@ -196,10 +197,6 @@ section {
 .home-login-card .login-mode-toggle:hover:not(:disabled) {
     color: var(--brown-dark);
     text-decoration: underline;
-}
-
-.home-login-card .login-submit-button {
-    color: var(--cream);
 }
 
 .password-success {
@@ -231,6 +228,10 @@ section {
     outline-offset: 3px;
 }
 
+#password-change-form[hidden] {
+    display: none;
+}
+
 .home-learning-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -251,6 +252,47 @@ section {
 
 .home-learning-card p {
     line-height: 1.65;
+}
+
+.game-room-controls {
+    display: grid;
+    gap: 0.75rem;
+}
+
+.game-room-controls form {
+    display: grid;
+    gap: 0.35rem;
+}
+
+.game-room-join-controls {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.game-room-join-controls input {
+    min-width: 0;
+    flex: 1;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid #c9b8a4;
+    border-radius: 6px;
+    text-transform: uppercase;
+}
+
+.game-room-invite-code {
+    padding: 0.2rem 0.45rem;
+    border-radius: 4px;
+    background-color: #f1e4d1;
+    font-family: monospace;
+    letter-spacing: 0.08em;
+}
+
+.game-room-status p {
+    margin-bottom: 0.4rem;
+}
+
+.game-room-notice {
+    color: #756555;
+    font-size: 0.85rem;
 }
 
 .home-learning-link {
@@ -418,9 +460,45 @@ footer a {
 }
 
 #live-chat {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
     flex: 1;
     min-height: 0;
+    padding: 0.5rem;
+    border: 1px solid #e1d3c0;
+    border-radius: 8px;
+    background-color: #fffdf8;
     overflow-y: auto;
+}
+
+.game-chat-message {
+    margin: 0;
+    padding: 0.45rem 0.6rem;
+    border-radius: 6px;
+    background-color: #f5ecdf;
+    overflow-wrap: anywhere;
+}
+
+.game-chat-message time {
+    display: block;
+    margin-top: 0.15rem;
+    color: #756555;
+    font-size: 0.72rem;
+}
+
+.game-chat-form {
+    display: flex;
+    gap: 0.4rem;
+    padding-top: 0.5rem;
+}
+
+.game-chat-form input {
+    min-width: 0;
+    flex: 1;
+    padding: 0.45rem 0.6rem;
+    border: 1px solid #c9b8a4;
+    border-radius: 6px;
 }
 
 .navbar.navbar-expand-lg {

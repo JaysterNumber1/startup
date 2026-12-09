@@ -79,6 +79,15 @@ export function Account({ user, onUserChange, authLoading }) {
     }, [user?.gamePieceStyle]);
 
     useEffect(() => {
+        setIsPasswordFormOpen(false);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordError('');
+        setPasswordSuccess('');
+    }, [user?.email]);
+
+    useEffect(() => {
         const controller = new AbortController();
 
         async function loadQuote() {
@@ -211,10 +220,11 @@ export function Account({ user, onUserChange, authLoading }) {
                 )}
             </section>
 
-            {!authLoading && user && isPasswordFormOpen && (
+            {!authLoading && user && (
                 <section
                     id="password-change-form"
                     className="home-login-card account-password-card"
+                    hidden={!isPasswordFormOpen}
                 >
                     <div className="home-login-header">
                         <h2>Change Password</h2>
