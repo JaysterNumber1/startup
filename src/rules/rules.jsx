@@ -283,8 +283,8 @@ export function Rules({ user }) {
                 </ul>
                 <p>
                     A dropped piece is unpromoted, but may promote on a later move that starts or
-                    ends in the promotion zone. Standard Shogi also forbids a Pawn drop that
-                    immediately checkmates; this game does not yet enforce that restriction.
+                    ends in the promotion zone. A Pawn cannot be dropped to give immediate
+                    checkmate.
                 </p>
             </section>
 

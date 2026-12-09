@@ -94,7 +94,7 @@ const MoveNotation = ({ move, gamePieceStyle }) => (
     </span>
 );
 
-const isValidMove = (board, piece, from, to) => {
+const isPseudoLegalMove = (board, piece, from, to) => {
     const rowDelta = to.row - from.row;
     const colDelta = to.col - from.col;
     const absRowDelta = Math.abs(rowDelta);
@@ -172,6 +172,46 @@ const isValidMove = (board, piece, from, to) => {
     }
 };
 
+const isKing = (piece) => piece?.type === '王' || piece?.type === '玉';
+
+const getOpponent = (player) => player === 'sente' ? 'gote' : 'sente';
+
+const findKing = (board, player) => {
+    for (let row = 0; row < board.length; row++) {
+        for (let col = 0; col < board[row].length; col++) {
+            const piece = board[row][col];
+            if (piece?.player === player && isKing(piece)) {
+                return { row, col };
+            }
+        }
+    }
+    return null;
+};
+
+const isSquareAttacked = (board, square, attackingPlayer) =>
+    board.some((row, fromRow) =>
+        row.some((piece, fromCol) =>
+            piece?.player === attackingPlayer &&
+            isPseudoLegalMove(board, piece, { row: fromRow, col: fromCol }, square)
+        )
+    );
+
+const isKingInCheck = (board, player) => {
+    const king = findKing(board, player);
+    return !king || isSquareAttacked(board, king, getOpponent(player));
+};
+
+const isLegalMove = (board, piece, from, to) => {
+    if (!isPseudoLegalMove(board, piece, from, to) || isKing(board[to.row][to.col])) {
+        return false;
+    }
+
+    const nextBoard = board.map((row) => [...row]);
+    nextBoard[from.row][from.col] = null;
+    nextBoard[to.row][to.col] = piece;
+    return !isKingInCheck(nextBoard, piece.player);
+};
+
 const isValidDrop = (board, piece, row, col) => {
     if (board[row][col] !== null) {
         return false;
@@ -200,12 +240,44 @@ const isValidDrop = (board, piece, row, col) => {
     return true;
 };
 
+const isLegalDrop = (board, piece, row, col, hands) => {
+    if (!isValidDrop(board, piece, row, col)) {
+        return false;
+    }
+
+    const nextBoard = board.map((boardRow) => [...boardRow]);
+    nextBoard[row][col] = piece;
+    if (isKingInCheck(nextBoard, piece.player)) {
+        return false;
+    }
+
+    if (piece.type === '歩') {
+        const opponent = getOpponent(piece.player);
+        const opponentKing = findKing(nextBoard, opponent);
+        const pawnGivesCheck = opponentKing &&
+            isPseudoLegalMove(nextBoard, piece, { row, col }, opponentKing);
+        if (pawnGivesCheck) {
+            const nextHands = {
+                ...hands,
+                [piece.player]: hands[piece.player].filter(
+                    (handPiece) => handPiece.id !== piece.id
+                )
+            };
+            if (isCheckmate(nextBoard, opponent, nextHands)) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+};
+
 const getLegalMoveSquares = (board, piece, from) => {
     const legalSquares = new Set();
 
     board.forEach((row, rowIndex) => {
         row.forEach((_, colIndex) => {
-            if (isValidMove(board, piece, from, { row: rowIndex, col: colIndex })) {
+            if (isLegalMove(board, piece, from, { row: rowIndex, col: colIndex })) {
                 legalSquares.add(`${rowIndex},${colIndex}`);
             }
         });
@@ -214,12 +286,12 @@ const getLegalMoveSquares = (board, piece, from) => {
     return legalSquares;
 };
 
-const getLegalDropSquares = (board, piece) => {
+const getLegalDropSquares = (board, piece, hands) => {
     const legalSquares = new Set();
 
     board.forEach((row, rowIndex) => {
         row.forEach((_, colIndex) => {
-            if (isValidDrop(board, piece, rowIndex, colIndex)) {
+            if (isLegalDrop(board, piece, rowIndex, colIndex, hands)) {
                 legalSquares.add(`${rowIndex},${colIndex}`);
             }
         });
@@ -227,6 +299,45 @@ const getLegalDropSquares = (board, piece) => {
 
     return legalSquares;
 };
+
+const hasLegalAction = (board, player, hands) => {
+    for (let row = 0; row < board.length; row++) {
+        for (let col = 0; col < board[row].length; col++) {
+            const piece = board[row][col];
+            if (piece?.player !== player) {
+                continue;
+            }
+
+            for (let targetRow = 0; targetRow < board.length; targetRow++) {
+                for (let targetCol = 0; targetCol < board[targetRow].length; targetCol++) {
+                    if (isLegalMove(
+                        board,
+                        piece,
+                        { row, col },
+                        { row: targetRow, col: targetCol }
+                    )) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    for (const piece of hands[player]) {
+        for (let row = 0; row < board.length; row++) {
+            for (let col = 0; col < board[row].length; col++) {
+                if (isLegalDrop(board, piece, row, col, hands)) {
+                    return true;
+                }
+            }
+        }
+    }
+
+    return false;
+};
+
+const isCheckmate = (board, player, hands) =>
+    isKingInCheck(board, player) && !hasLegalAction(board, player, hands);
 
 const formatTime = (seconds) => {
     const minutes = Math.floor(seconds / 60);
@@ -269,8 +380,12 @@ export function Play({ user }) {
     const legalMoveSquares = selectedBoardPiece
         ? getLegalMoveSquares(board, selectedBoardPiece, selectedSquare)
         : selectedHandPiece
-          ? getLegalDropSquares(board, selectedHandPiece)
+          ? getLegalDropSquares(board, selectedHandPiece, capturedPieces)
           : new Set();
+    const checkedKings = {
+        sente: isKingInCheck(board, 'sente'),
+        gote: isKingInCheck(board, 'gote')
+    };
 
     const userEmail = user?.email;
     const finishGame = useCallback((winner, reason) => {
@@ -392,7 +507,7 @@ export function Play({ user }) {
             return;
         }
 
-        const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
+        let nextCapturedPieces = capturedPieces;
 
         if (targetPiece && targetPiece.player !== movingPiece.player) {
             const capturedPiece = new Piece(
@@ -402,31 +517,33 @@ export function Play({ user }) {
                 targetPiece.promoted
             );
             capturedPiece.capture(movingPiece.player);
-            setCapturedPieces((previous) => ({
-                ...previous,
-                [movingPiece.player]: [...previous[movingPiece.player], capturedPiece]
-            }));
-
-            if (capturedKing) {
-                const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
-                finishGame(winner, 'checkmate');
-            }
+            nextCapturedPieces = {
+                ...capturedPieces,
+                [movingPiece.player]: [...capturedPieces[movingPiece.player], capturedPiece]
+            };
+            setCapturedPieces(nextCapturedPieces);
         }
 
         newBoard[selectedSquare.row][selectedSquare.col] = null;
         newBoard[row][col] = movingPiece;
 
-        if (shouldPromote && !capturedKing) {
+        if (shouldPromote) {
             movingPiece.promote();
         }
 
         recordMove(movingPiece.player, movingPiece.type, selectedSquare, { row, col });
         setBoard(newBoard);
+        const nextPlayer = getOpponent(movingPiece.player);
         setTimerState((previous) => ({
             ...previous,
-            activePlayer: movingPiece.player === 'sente' ? 'gote' : 'sente'
+            activePlayer: nextPlayer
         }));
         setSelectedSquare(null);
+
+        if (isCheckmate(newBoard, nextPlayer, nextCapturedPieces)) {
+            const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
+            finishGame(winner, 'checkmate');
+        }
     };
 
     const handlePromotionChoice = (shouldPromote) => {
@@ -469,7 +586,7 @@ export function Play({ user }) {
                 setSelectedCapturedPiece(null);
                 return;
             }
-            if (!isValidDrop(board, pieceToDrop, row, col)) {
+            if (!isLegalDrop(board, pieceToDrop, row, col, capturedPieces)) {
                 return;
             }
 
@@ -480,19 +597,25 @@ export function Play({ user }) {
                 pieceToDrop.player,
                 pieceToDrop.promoted
             );
+            const nextCapturedPieces = {
+                ...capturedPieces,
+                [selectedCapturedPiece.player]: capturedPieces[
+                    selectedCapturedPiece.player
+                ].filter((piece) => piece.id !== selectedCapturedPiece.id)
+            };
             setBoard(newBoard);
             recordMove(pieceToDrop.player, pieceToDrop.type, null, { row, col });
-            setCapturedPieces((previous) => ({
-                ...previous,
-                [selectedCapturedPiece.player]: previous[selectedCapturedPiece.player].filter(
-                    (piece) => piece.id !== selectedCapturedPiece.id
-                )
-            }));
+            setCapturedPieces(nextCapturedPieces);
+            const nextPlayer = getOpponent(pieceToDrop.player);
             setTimerState((previous) => ({
                 ...previous,
-                activePlayer: pieceToDrop.player === 'sente' ? 'gote' : 'sente'
+                activePlayer: nextPlayer
             }));
             setSelectedCapturedPiece(null);
+            if (isCheckmate(newBoard, nextPlayer, nextCapturedPieces)) {
+                const winner = pieceToDrop.player === 'sente' ? 'you' : 'opponent';
+                finishGame(winner, 'checkmate');
+            }
             return;
         }
 
@@ -514,7 +637,7 @@ export function Play({ user }) {
                 setSelectedSquare(null);
                 return;
             }
-            if (!isValidMove(board, movingPiece, selectedSquare, { row, col })) {
+            if (!isLegalMove(board, movingPiece, selectedSquare, { row, col })) {
                 return;
             }
 
@@ -522,7 +645,6 @@ export function Play({ user }) {
             const isInPromotionZone = (squareRow) =>
                 movingPiece.player === 'sente' ? squareRow <= 2 : squareRow >= 6;
             const canPromote = ['歩', '香', '桂', '銀', '飛', '角'].includes(movingPiece.type);
-            const capturedKing = targetPiece?.type === '王' || targetPiece?.type === '玉';
             const mustPromote =
                 ((movingPiece.type === '歩' || movingPiece.type === '香') && row === lastRow) ||
                 (movingPiece.type === '桂' &&
@@ -531,7 +653,6 @@ export function Play({ user }) {
                 isInPromotionZone(selectedSquare.row) || isInPromotionZone(row);
 
             if (
-                !capturedKing &&
                 canPromote &&
                 !movingPiece.promoted &&
                 !mustPromote &&
@@ -545,7 +666,7 @@ export function Play({ user }) {
                 return;
             }
 
-            completeBoardMove(row, col, !capturedKing && mustPromote);
+            completeBoardMove(row, col, mustPromote);
         }
     };
 
@@ -645,11 +766,23 @@ export function Play({ user }) {
                                                     const isLegalMove = legalMoveSquares.has(
                                                         `${rowIndex},${colIndex}`
                                                     );
+                                                    const kingIsChecked =
+                                                        cell && isKing(cell) && checkedKings[cell.player];
 
                                                     return (
                                                         <td key={colIndex}>
                                                             <button
-                                                                className={isSelected ? 'selected' : ''}
+                                                                className={[
+                                                                    isSelected && 'selected',
+                                                                    kingIsChecked && 'in-check'
+                                                                ].filter(Boolean).join(' ')}
+                                                                aria-label={
+                                                                    kingIsChecked
+                                                                        ? cell.player === 'sente'
+                                                                            ? 'Your king is in check'
+                                                                            : "Opponent's king is in check"
+                                                                        : undefined
+                                                                }
                                                                 onClick={() => handleSquareClick(rowIndex, colIndex)}
                                                             >
                                                                 {isLegalMove && (
