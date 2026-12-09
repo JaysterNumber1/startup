@@ -80,11 +80,14 @@ const pieceNames = {
 const describeSquare = ({ row, col }) =>
     `${String.fromCharCode('a'.charCodeAt(0) + col)}${9 - row}`;
 
-const MoveNotation = ({ move, gamePieceStyle }) => (
-    <span>
+const MoveNotation = ({ move, gamePieceStyle, mySide }) => (
+    <span className="move-history-entry">
         <strong>{move.turnLabel}</strong>{' '}
+        <span className={`move-history-side ${move.player}`}>
+            {move.player === 'sente' ? 'Sente' : 'Gote'}
+        </span>
         <span
-            className={`move-history-piece${move.player === 'gote' ? ' opponent' : ''}`}
+            className={`move-history-piece${move.player !== mySide ? ' opponent' : ''}`}
             aria-hidden="true"
         >
             <PieceText type={move.pieceType} gamePieceStyle={gamePieceStyle} />
@@ -401,6 +404,10 @@ export function Play({ user, isActive = true }) {
     };
     const mySide = gameRoom?.role ?? 'sente';
     const opponentSide = getOpponent(mySide);
+    const boardRows = board.map((_, rowIndex) => rowIndex);
+    const boardColumns = board[0].map((_, colIndex) => colIndex);
+    const visualRows = mySide === 'gote' ? [...boardRows].reverse() : boardRows;
+    const visualColumns = mySide === 'gote' ? [...boardColumns].reverse() : boardColumns;
 
     useEffect(() => () => {
         gameRoomSocketRef.current?.close();
@@ -959,6 +966,7 @@ export function Play({ user, isActive = true }) {
                                         <MoveNotation
                                             move={move}
                                             gamePieceStyle={user?.gamePieceStyle}
+                                            mySide={mySide}
                                         />
                                     </li>
                                 ))}
@@ -999,18 +1007,20 @@ export function Play({ user, isActive = true }) {
 
                             <div className="shogi-board-layout">
                                 <div className="shogi-file-labels">
-                                    {board[0].map((_, colIndex) => (
+                                    {visualColumns.map((colIndex) => (
                                         <span key={colIndex}>
                                             {String.fromCharCode('a'.charCodeAt(0) + colIndex)}
                                         </span>
                                     ))}
                                 </div>
                                 <div className="shogi-rank-labels">
-                                    {board.map((_, rowIndex) => (
+                                    {visualRows.map((rowIndex) => (
                                         <span key={rowIndex}>{9 - rowIndex}</span>
                                     ))}
                                 </div>
-                                <table className="shogi-board">
+                                <table
+                                    className={`shogi-board${mySide === 'gote' ? ' gote-perspective' : ''}`}
+                                >
                                     <tbody>
                                         {board.map((row, rowIndex) => (
                                             <tr key={rowIndex}>
@@ -1127,6 +1137,7 @@ export function Play({ user, isActive = true }) {
                                             <MoveNotation
                                                 move={lastMove}
                                                 gamePieceStyle={user?.gamePieceStyle}
+                                                mySide={mySide}
                                             />
                                         )
                                         : 'No moves yet'}
@@ -1368,6 +1379,7 @@ export function Play({ user, isActive = true }) {
                                         <MoveNotation
                                             move={lastMove}
                                             gamePieceStyle={user?.gamePieceStyle}
+                                            mySide={mySide}
                                         />
                                     )
                                     : 'No moves recorded.'}
