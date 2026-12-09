@@ -288,13 +288,6 @@ export function Rules({ user }) {
                 </p>
             </section>
 
-            <section id="more-rules">
-                <h2>More Rules Coming Soon</h2>
-                <p>
-                    Check, checkmate, and other special situations will be explained here as the
-                    rules section is expanded.
-                </p>
-            </section>
         </main>
     );
 }

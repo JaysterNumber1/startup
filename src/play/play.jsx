@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import '/src/app.css';
 import { Piece } from './Piece';
 import { PieceText } from './PieceText';
@@ -238,6 +238,8 @@ export function Play({ user }) {
     const [board, setBoard] = useState(createInitialBoard);
     const [selectedSquare, setSelectedSquare] = useState(null);
     const [gameResult, setGameResult] = useState(null);
+    const [gameEndReason, setGameEndReason] = useState(null);
+    const [isGameResultDialogOpen, setIsGameResultDialogOpen] = useState(false);
     const [historyError, setHistoryError] = useState('');
     const [isSavingHistory, setIsSavingHistory] = useState(false);
     const gameFinishedRef = useRef(false);
@@ -269,6 +271,28 @@ export function Play({ user }) {
         : selectedHandPiece
           ? getLegalDropSquares(board, selectedHandPiece)
           : new Set();
+
+    const userEmail = user?.email;
+    const finishGame = useCallback((winner, reason) => {
+        if (gameFinishedRef.current) {
+            return;
+        }
+
+        gameFinishedRef.current = true;
+        setGameResult(winner);
+        setGameEndReason(reason);
+        setIsGameResultDialogOpen(true);
+        setPromotionPrompt(null);
+        setSelectedSquare(null);
+        setSelectedCapturedPiece(null);
+
+        if (userEmail) {
+            setIsSavingHistory(true);
+            saveGameHistory({ opponent: 'Opponent', winner })
+                .catch((error) => setHistoryError(error.message))
+                .finally(() => setIsSavingHistory(false));
+        }
+    }, [userEmail]);
 
     const recordMove = (player, pieceType, from, to) => {
         const moveNumber = nextMoveId.current++;
@@ -303,6 +327,15 @@ export function Play({ user }) {
     }, []);
 
     useEffect(() => {
+        if (gameFinishedRef.current || timerState[timerState.activePlayer] > 0) {
+            return;
+        }
+
+        const winner = timerState.activePlayer === 'sente' ? 'opponent' : 'you';
+        finishGame(winner, 'timeout');
+    }, [finishGame, timerState]);
+
+    useEffect(() => {
         const moveHistoryList = moveHistoryRef.current;
         if (moveHistoryList) {
             moveHistoryList.scrollTop = moveHistoryList.scrollHeight;
@@ -325,10 +358,12 @@ export function Play({ user }) {
 
     useEffect(() => {
         if (!promotionPrompt && promotionTriggerRef.current) {
-            promotionTriggerRef.current.focus();
+            if (!gameResult) {
+                promotionTriggerRef.current.focus();
+            }
             promotionTriggerRef.current = null;
         }
-    }, [promotionPrompt]);
+    }, [promotionPrompt, gameResult]);
 
     const handleCapturedPieceClick = (player, piece) => {
         if (
@@ -373,17 +408,8 @@ export function Play({ user }) {
             }));
 
             if (capturedKing) {
-                gameFinishedRef.current = true;
                 const winner = movingPiece.player === 'sente' ? 'you' : 'opponent';
-                setGameResult(winner);
-                setSelectedSquare(null);
-
-                if (user?.email) {
-                    setIsSavingHistory(true);
-                    saveGameHistory({ opponent: 'Opponent', winner })
-                        .catch((error) => setHistoryError(error.message))
-                        .finally(() => setIsSavingHistory(false));
-                }
+                finishGame(winner, 'checkmate');
             }
         }
 
@@ -526,9 +552,8 @@ export function Play({ user }) {
     return (
         <main id="play-page" className="container">
             <section id="play-area">
-                {gameResult && (
+                {gameResult && (isSavingHistory || !user?.email || historyError) && (
                     <p role="status">
-                        {gameResult === 'you' ? 'You won!' : 'You lost!'}
                         {isSavingHistory && ' Saving game history...'}
                         {!user?.email && ' Sign in to save game history.'}
                         {historyError && ` Unable to save game history: ${historyError}`}
@@ -779,6 +804,77 @@ export function Play({ user }) {
                                 onClick={() => handlePromotionChoice(true)}
                             >
                                 Promote
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+            {gameResult && isGameResultDialogOpen && (
+                <div
+                    className="promotion-dialog-backdrop"
+                    onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                            event.preventDefault();
+                            setIsGameResultDialogOpen(false);
+                        } else if (event.key === 'Tab') {
+                            const buttons = event.currentTarget.querySelectorAll(
+                                'button:not(:disabled)'
+                            );
+                            const firstButton = buttons[0];
+                            const lastButton = buttons[buttons.length - 1];
+                            if (event.shiftKey && document.activeElement === firstButton) {
+                                event.preventDefault();
+                                lastButton.focus();
+                            } else if (!event.shiftKey && document.activeElement === lastButton) {
+                                event.preventDefault();
+                                firstButton.focus();
+                            }
+                        }
+                    }}
+                >
+                    <div
+                        className="promotion-dialog"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="game-result-title"
+                        aria-describedby="game-result-description"
+                    >
+                        <p className="promotion-dialog-eyebrow">Game over</p>
+                        <h2 id="game-result-title">
+                            {gameResult === 'you' ? 'You won!' : 'Opponent won!'}
+                        </h2>
+                        <p id="game-result-description">
+                            {gameEndReason === 'timeout' ? 'Won by timeout.' : 'Won by checkmate.'}
+                        </p>
+                        {gameEndReason === 'checkmate' && (
+                            <p className="game-result-last-move">
+                                <strong>Last move:</strong>{' '}
+                                {lastMove
+                                    ? (
+                                        <MoveNotation
+                                            move={lastMove}
+                                            gamePieceStyle={user?.gamePieceStyle}
+                                        />
+                                    )
+                                    : 'No moves recorded.'}
+                            </p>
+                        )}
+                        <div
+                            className="game-result-timers"
+                            role="group"
+                            aria-label="Final timer values"
+                        >
+                            <p><strong>You:</strong> {formatTime(timerState.sente)}</p>
+                            <p><strong>Opponent:</strong> {formatTime(timerState.gote)}</p>
+                        </div>
+                        <div className="promotion-dialog-actions">
+                            <button
+                                type="button"
+                                className="promotion-dialog-primary"
+                                autoFocus
+                                onClick={() => setIsGameResultDialogOpen(false)}
+                            >
+                                Done
                             </button>
                         </div>
                     </div>
