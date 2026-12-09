@@ -10,6 +10,7 @@ const {
     getUser,
     getUserById,
     getUserByToken,
+    getGameRoomForPlayer,
     addUser,
     deleteUser,
     updateUser,
